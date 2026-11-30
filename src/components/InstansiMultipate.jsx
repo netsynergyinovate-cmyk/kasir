@@ -137,6 +137,7 @@ const InstansiMultipate = ({ clients, profile, internetPackages, existingInvoice
         email: client.email,
         address: client.address,
         invoiceNumber: item.invoice_number,
+        verificationToken: item.verification_token,
         issuedDate: item.issued_date || item.issuedDate,
         dueDate: item.due_date || item.dueDate,
         method: item.method,

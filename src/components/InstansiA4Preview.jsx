@@ -4,6 +4,7 @@ import {
   CreditCard, User, Share2, Mail, Wifi, Contact, Headset, Quote, CheckCircle2, Clock, Globe,
 } from 'lucide-react';
 import { formatDateIndo, formatNumber } from '../utils/instansiInvoice';
+import { ElectronicSignature } from './InvoiceSeal';
 
 // Replika visual persis dari template invoice A4 aplikasi invoicing lama (InvoiceA4Preview.tsx):
 // markup & warna dipertahankan sama supaya dokumen yang diterbitkan KAsir tidak berbeda dari yang
@@ -242,10 +243,15 @@ const InstansiA4Preview = ({ invoiceData, lineItems, subtotal, profile }) => {
                 <div className="text-[10px] text-[#44474d] uppercase tracking-widest" style={{ marginBottom: '70px' }}>Tanda Tangan Pelanggan</div>
                 <div className="text-[14px] text-[#44474d] font-medium">({invoiceData.institutionName || '....................................'})</div>
               </div>
-              <div className="text-center w-64">
-                <div className="text-[10px] text-[#44474d] uppercase tracking-widest" style={{ marginBottom: '70px' }}>Authorized Signature</div>
-                <div className="text-[14px] text-[#1b2b48] font-bold leading-none">Finance Department</div>
-                <div className="font-mono text-[9px] text-[#44474d] uppercase tracking-tighter mt-1">NSI-FIN-24A-9X</div>
+              <div className="text-center w-64 flex flex-col items-center">
+                <div className="text-[10px] text-[#44474d] uppercase tracking-widest mb-1">Authorized Signature</div>
+                <ElectronicSignature
+                  token={invoiceData.verificationToken}
+                  companyName={profile?.companyName || 'PT NET SYNERGY INOVATE'}
+                  logoUrl={profile?.logoUrl}
+                />
+                <div className="text-[14px] text-[#1b2b48] font-bold leading-none mt-1">{profile?.csName || 'Customer Service'}</div>
+                <div className="font-mono text-[9px] text-[#44474d] uppercase tracking-tighter mt-1">CS NET.SI</div>
               </div>
             </div>
           </div>
@@ -445,7 +451,7 @@ const InstansiA4Preview = ({ invoiceData, lineItems, subtotal, profile }) => {
                       <div className="flex flex-col items-center">
                         <p className="text-[11px] text-slate-500 font-bold leading-none">Customer,</p>
                         <p className="text-[11px] font-black text-[#00288e] uppercase mt-1.5 leading-none">{invoiceData.institutionName || '-'}</p>
-                        <div className="h-[75px]" />
+                        <div className="h-[116px]" />
                         <p className="text-[8px] text-slate-400 italic mb-1 uppercase tracking-wider">Customer Signature</p>
                       </div>
                       <div className="w-full max-w-[200px] border-t-2 border-slate-900 pt-2"><p className="font-black text-slate-900 text-[10px] uppercase tracking-tighter">BENDAHARA INSTANSI</p></div>
@@ -454,10 +460,15 @@ const InstansiA4Preview = ({ invoiceData, lineItems, subtotal, profile }) => {
                       <div className="flex flex-col items-center">
                         <p className="text-[11px] text-slate-500 font-bold leading-none">Authorized By,</p>
                         <p className="text-[11px] font-black text-[#00288e] uppercase mt-1.5 leading-none">{companyName}</p>
-                        <div className="h-[75px]" />
-                        <p className="text-[8px] text-slate-400 italic mb-1 uppercase tracking-wider">Official Signature</p>
+                        <div className="mt-1">
+                          <ElectronicSignature
+                            token={invoiceData.verificationToken}
+                            companyName={companyName}
+                            logoUrl={companyLogo}
+                                    />
+                        </div>
                       </div>
-                      <div className="w-full max-w-[200px] border-t-2 border-slate-900 pt-2"><p className="font-black text-slate-900 text-[10px] uppercase tracking-tighter">ADMINISTRATOR NSI</p></div>
+                      <div className="w-full max-w-[200px] border-t-2 border-slate-900 pt-2 mt-1"><p className="font-black text-slate-900 text-[10px] uppercase tracking-tighter">{profile?.csName ? `CS NET.SI · ${profile.csName}` : 'CS NET.SI'}</p></div>
                     </div>
                   </div>
                 </div>
