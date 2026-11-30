@@ -186,6 +186,7 @@ const Instansi = ({ session }) => {
         email: client?.email,
         address: client?.address,
         invoiceNumber: invoice.invoice_number,
+        verificationToken: invoice.verification_token,
         issuedDate: invoice.issued_date,
         dueDate: invoice.due_date,
         method: invoice.method,

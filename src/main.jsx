@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import './index.css'
-import App from './App.jsx'
+import RootRoutes from './RootRoutes.jsx'
 import UpdateBanner from './components/UpdateBanner'
 import { registerSW } from 'virtual:pwa-register'
 import { UPDATE_READY_EVENT, setApplyUpdate } from './utils/appUpdate'
@@ -29,7 +29,7 @@ setApplyUpdate(() => updateSW(true))
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
-      <App />
+      <RootRoutes />
       {/* Di luar App supaya tetap terlihat di layar kunci & login (kalau tidak, versi lama bisa terjebak). */}
       <UpdateBanner />
     </BrowserRouter>
