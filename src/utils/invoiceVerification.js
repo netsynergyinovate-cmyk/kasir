@@ -15,7 +15,7 @@ export function buildVerificationUrl(token, origin = typeof window !== 'undefine
   return `${origin.replace(/\/+$/, '')}${VERIFICATION_PATH}/${token}`;
 }
 
-// Bentuk respons publik endpoint verifikasi: HANYA data yang memang tercetak di dokumen, supaya bisa
+// Bentuk data yang ditampilkan halaman verifikasi: HANYA data yang memang tercetak di dokumen, supaya bisa
 // dicocokkan, tanpa kolom internal (id, client_id, token itu sendiri, dll).
 export function toPublicVerification(invoice, client, settings) {
   return {
@@ -33,4 +33,14 @@ export function toPublicVerification(invoice, client, settings) {
     logoUrl: settings?.logo_url || null,
     signerName: settings?.invoice_cs_name || null,
   };
+}
+
+// Memanggil RPC verify_instansi_invoice (lihat migrasi). Mengembalikan:
+// { status: 'valid', doc } | { status: 'invalid' } | { status: 'error', message }.
+export async function fetchVerification(client, token) {
+  if (!isValidVerificationToken(token)) return { status: 'invalid' };
+  const { data, error } = await client.rpc('verify_instansi_invoice', { p_token: token });
+  if (error) return { status: 'error', message: 'Verifikasi sedang tidak bisa diproses. Coba lagi beberapa saat lagi.' };
+  if (!data?.invoice) return { status: 'invalid' };
+  return { status: 'valid', doc: toPublicVerification(data.invoice, data.client, data.settings) };
 }

@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ShieldCheck, ShieldX, Loader2, AlertTriangle } from 'lucide-react';
 import { formatDateIndo, formatNumber } from '../utils/instansiInvoice';
-import { isValidVerificationToken } from '../utils/invoiceVerification';
+import { isValidVerificationToken, fetchVerification } from '../utils/invoiceVerification';
+import { supabase } from '../lib/supabase';
 
 // Halaman PUBLIK (tanpa login) yang dibuka saat QR tanda tangan di invoice/faktur instansi dipindai.
-// Data diambil langsung dari server (api/instansi/verify) berdasarkan token acak di QR, jadi yang
+// Data diambil langsung dari database (RPC verify_instansi_invoice) berdasarkan token acak di QR, jadi yang
 // tampil di sini selalu data asli — penerima dokumen tinggal mencocokkan dengan kertas di tangannya.
 
 const formatDateTime = (iso) => {
@@ -33,14 +34,8 @@ const VerifikasiInvoice = () => {
     document.title = 'Verifikasi Dokumen — Net.SI';
     if (!tokenOk) return undefined;
     let cancelled = false;
-    fetch(`/api/instansi/verify?token=${encodeURIComponent(token)}`)
-      .then(async (res) => {
-        const body = await res.json().catch(() => ({}));
-        if (cancelled) return;
-        if (res.ok && body.valid) setState({ status: 'valid', doc: body.document });
-        else if (res.status === 404) setState({ status: 'invalid' });
-        else setState({ status: 'error', message: body.error || 'Verifikasi gagal diproses.' });
-      })
+    fetchVerification(supabase, token)
+      .then((result) => { if (!cancelled) setState(result); })
       .catch(() => { if (!cancelled) setState({ status: 'error', message: 'Tidak dapat terhubung ke server verifikasi.' }); });
     return () => { cancelled = true; };
   }, [token, tokenOk]);

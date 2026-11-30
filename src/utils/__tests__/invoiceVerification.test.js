@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { buildVerificationUrl, isValidVerificationToken, toPublicVerification } from '../invoiceVerification';
+import { describe, it, expect, vi } from 'vitest';
+import { buildVerificationUrl, isValidVerificationToken, toPublicVerification, fetchVerification } from '../invoiceVerification';
 
 const TOKEN = '3f2a9c1be47d4e0a8b6c5d7e9f102345';
 
@@ -29,55 +29,38 @@ describe('invoiceVerification', () => {
   });
 });
 
-describe('api/instansi/verify', () => {
-  const maybeSingle = vi.fn();
-  beforeEach(() => {
-    vi.resetModules();
-    maybeSingle.mockReset();
-    vi.doMock('../../../api/_lib/supabaseAdmin.js', () => ({
-      getServiceClient: () => ({
-        from: (table) => ({
-          select: () => ({
-            eq: () => ({
-              maybeSingle: () => (table === 'company_settings'
-                ? Promise.resolve({ data: { name: 'PT NET SYNERGY INOVATE', invoice_cs_name: 'Rina' }, error: null })
-                : maybeSingle()),
-            }),
-          }),
-        }),
-      }),
-    }));
+describe('fetchVerification (RPC verify_instansi_invoice)', () => {
+  const clientReturning = (result) => ({ rpc: vi.fn().mockResolvedValue(result) });
+
+  it('menolak token yang formatnya salah tanpa memanggil database', async () => {
+    const client = clientReturning({ data: null, error: null });
+    expect(await fetchVerification(client, 'INV-001')).toEqual({ status: 'invalid' });
+    expect(client.rpc).not.toHaveBeenCalled();
   });
 
-  const call = async (query, method = 'GET') => {
-    const { default: handler } = await import('../../../api/instansi/verify.js');
-    const res = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(c) { this.code = c; return this; }, json(b) { this.body = b; } };
-    await handler({ method, query, url: '/api/instansi/verify' }, res);
-    return res;
-  };
-
-  it('menolak token yang formatnya salah tanpa menyentuh database', async () => {
-    const res = await call({ token: 'INV-001' });
-    expect(res.code).toBe(404);
-    expect(maybeSingle).not.toHaveBeenCalled();
-  });
-
-  it('404 kalau token tidak terdaftar', async () => {
-    maybeSingle.mockResolvedValue({ data: null, error: null });
-    const res = await call({ token: TOKEN });
-    expect(res.code).toBe(404);
-    expect(res.body.valid).toBe(false);
+  it('invalid kalau token tidak terdaftar', async () => {
+    const client = clientReturning({ data: null, error: null });
+    expect(await fetchVerification(client, TOKEN)).toEqual({ status: 'invalid' });
+    expect(client.rpc).toHaveBeenCalledWith('verify_instansi_invoice', { p_token: TOKEN });
   });
 
   it('mengembalikan data dokumen kalau token cocok', async () => {
-    maybeSingle.mockResolvedValue({ data: { kind: 'faktur', invoice_number: 'FKT-001', issued_date: '2026-01-01', amount: 150000, status: 'paid', created_at: '2026-01-01T00:00:00Z', client: { institution_name: 'SDN 01', client_code: 'A' } }, error: null });
-    const res = await call({ token: TOKEN });
-    expect(res.code).toBe(200);
-    expect(res.body).toMatchObject({ valid: true, document: { kind: 'faktur', invoiceNumber: 'FKT-001', institutionName: 'SDN 01', signerName: 'Rina' } });
-    expect(res.headers['Cache-Control']).toBe('no-store');
+    const client = clientReturning({
+      data: {
+        invoice: { kind: 'faktur', invoice_number: 'FKT-001', issued_date: '2026-01-01', amount: 150000, status: 'paid', created_at: '2026-01-01T00:00:00Z' },
+        client: { institution_name: 'SDN 01', client_code: 'A' },
+        settings: { name: 'PT NET SYNERGY INOVATE', invoice_cs_name: 'Rina' },
+      },
+      error: null,
+    });
+    expect(await fetchVerification(client, TOKEN)).toMatchObject({
+      status: 'valid',
+      doc: { kind: 'faktur', invoiceNumber: 'FKT-001', institutionName: 'SDN 01', signerName: 'Rina', amount: 150000 },
+    });
   });
 
-  it('hanya menerima GET', async () => {
-    expect((await call({ token: TOKEN }, 'POST')).code).toBe(405);
+  it('error dari database tidak dianggap dokumen palsu', async () => {
+    const client = clientReturning({ data: null, error: { message: 'boom' } });
+    expect((await fetchVerification(client, TOKEN)).status).toBe('error');
   });
 });
