@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { FileText, Building2, ChevronLeft, ChevronRight, CheckCircle, Calendar, ChevronDown, MessageCircle, Send, CheckCircle2, DollarSign, History, X, Info } from 'lucide-react';
+import { FileText, Building2, ChevronLeft, ChevronRight, CheckCircle, Calendar, ChevronDown, MessageCircle, Send, CheckCircle2, DollarSign, History, X, Info, Clock } from 'lucide-react';
 import { formatRupiah } from '../utils/format';
 import PaymentStatusDonut from '../components/PaymentStatusDonut';
 import RevenueBarChart from '../components/RevenueBarChart';
 import RouteOverview from '../components/RouteOverview';
 import StartWorkCard from '../components/StartWorkCard';
 import { getGreeting, kasbonSummary } from '../utils/dashboardStats';
-import { calculateAdminCommissions, commissionByMonth, commissionRuleNotes, monthKey, monthLabel, payoutPeriodKey, bonusPeriodKey } from '../utils/commissions';
+import { calculateAdminCommissions, commissionByMonth, commissionRuleNotes, commissionPayoutStatus, monthKey, monthLabel, payoutPeriodKey, bonusPeriodKey } from '../utils/commissions';
 import { normalizeAdminAccess, hasPermission } from '../utils/permissions';
 import { useWhatsAppReminders } from '../hooks/useWhatsAppReminders';
 import './Dashboard.css';
@@ -104,6 +104,7 @@ const Dashboard = ({ hideHeader = false, embedded = false, visits = [], onAddVis
     userAccess.bonuses || []
   );
   const commissionNotes = commissionRuleNotes(myCommissionData);
+  const commissionStatus = commissionPayoutStatus(myCommissionData);
   // Sisa komisi yang belum cair pada bulan-bulan selain bulan yang sedang dilihat
   const otherMonthsPending = commissionMonths
     .filter((month) => month.key !== commissionPeriod)
@@ -291,8 +292,8 @@ const Dashboard = ({ hideHeader = false, embedded = false, visits = [], onAddVis
           </div>
           <p className="text-[7px] text-emerald-100/90 mt-0.5">Hak komisi {commissionMonthLabel}</p>
           <div className="flex items-baseline justify-between gap-1 mt-0.5">
-            <p className="text-sm font-extrabold leading-none truncate">{formatRupiah(myCommissionData.totalEarned)}</p>
-            <span className="text-[7px] text-emerald-100 font-medium shrink-0">
+            <p className="text-sm font-extrabold leading-none shrink-0">{formatRupiah(myCommissionData.totalEarned)}</p>
+            <span className="text-[7px] text-emerald-100 font-medium min-w-0 truncate text-right">
               {myCommissionData.earnedTrxCount} transaksi × {formatRupiah(myCommissionData.feePerTransaction)}
               {myCommissionData.bonusTotal > 0 && ` = ${formatRupiah(myCommissionData.autoEarned)}`}
             </span>
@@ -300,11 +301,48 @@ const Dashboard = ({ hideHeader = false, embedded = false, visits = [], onAddVis
           {myCommissionData.bonusTotal > 0 && (
             <p className="text-[7px] text-amber-200 font-bold mt-0.5 truncate">+ Tambahan dari Superadmin {formatRupiah(myCommissionData.bonusTotal)}</p>
           )}
-          <p className="mt-1 pt-0.5 border-t border-white/15 text-[7px] text-emerald-100 font-bold truncate">
-            Cair: <b className="text-white">{formatRupiah(myCommissionData.totalPaid)}</b> · Belum: <b className="text-amber-200">{formatRupiah(myCommissionData.pendingBalance)}</b>
-          </p>
+          {/* Status pencairan komisi bulan ini — dibuat menonjol agar admin langsung tahu sudah dikirim/lunas atau belum */}
+          <div className="mt-1.5 pt-1.5 border-t border-white/20" data-testid="commission-status">
+            <div
+              className={`flex items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[9px] font-black uppercase tracking-wide ${
+                {
+                  paid: 'bg-white text-emerald-700',
+                  partial: 'bg-amber-300 text-amber-950',
+                  unpaid: 'bg-orange-500 text-white',
+                  none: 'bg-white/15 text-emerald-50',
+                }[commissionStatus.key]
+              }`}
+            >
+              {commissionStatus.key === 'paid' && <CheckCircle2 size={11} />}
+              {(commissionStatus.key === 'partial' || commissionStatus.key === 'unpaid') && <Clock size={11} />}
+              {commissionStatus.key === 'none' && <Info size={11} />}
+              <span className="truncate">{commissionStatus.label}</span>
+            </div>
+            {commissionStatus.key !== 'none' && (
+              <>
+                <div className="mt-1 grid grid-cols-2 gap-1">
+                  <div className="rounded-md bg-white/15 px-1.5 py-1">
+                    <p className="text-[7px] font-bold text-emerald-100 uppercase tracking-wide">Sudah cair</p>
+                    <p className="text-[11px] font-extrabold text-white leading-tight truncate">{formatRupiah(myCommissionData.totalPaid)}</p>
+                  </div>
+                  <div className={`rounded-md px-1.5 py-1 ${myCommissionData.pendingBalance > 0 ? 'bg-amber-300/25 ring-1 ring-amber-200/60' : 'bg-white/15'}`}>
+                    <p className="text-[7px] font-bold text-emerald-100 uppercase tracking-wide">Belum cair</p>
+                    <p className={`text-[11px] font-extrabold leading-tight truncate ${myCommissionData.pendingBalance > 0 ? 'text-amber-200' : 'text-white'}`}>{formatRupiah(myCommissionData.pendingBalance)}</p>
+                  </div>
+                </div>
+                <div className="mt-1 h-1 rounded-full bg-white/20 overflow-hidden" aria-hidden="true">
+                  <div className="h-full bg-white rounded-full" style={{ width: `${commissionStatus.progress}%` }} />
+                </div>
+                {commissionStatus.lastSentAt && (
+                  <p className="text-[7px] text-emerald-100 font-semibold mt-0.5 truncate">
+                    Dikirim terakhir: {new Date(commissionStatus.lastSentAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
           {otherMonthsPending > 0 && (
-            <p className="text-[7px] text-amber-200 font-bold mt-0.5 truncate">
+            <p className="text-[8px] text-amber-950 bg-amber-300 rounded-md px-1.5 py-0.5 font-bold mt-1 truncate">
               Sisa bulan lain belum cair: {formatRupiah(otherMonthsPending)}
             </p>
           )}

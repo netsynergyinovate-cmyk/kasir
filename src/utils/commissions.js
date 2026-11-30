@@ -197,6 +197,37 @@ export function buildCommissionRecap(adminName, data) {
 }
 
 /**
+ * Status pencairan komisi satu bulan (hasil calculateAdminCommissions dengan period), untuk ditampilkan
+ * menonjol di dashboard admin:
+ * - 'none'    : belum ada hak komisi bulan itu
+ * - 'paid'    : seluruh hak komisi sudah dicairkan (LUNAS)
+ * - 'partial' : sebagian sudah dicairkan, masih ada sisa
+ * - 'unpaid'  : ada hak komisi, belum ada yang dicairkan
+ * lastSentAt = tanggal pencairan terakhir untuk bulan itu (null bila belum ada).
+ */
+export function commissionPayoutStatus({ totalEarned = 0, totalPaid = 0, pendingBalance = 0, periodHistory = [] } = {}) {
+  const sent = (Array.isArray(periodHistory) ? periodHistory : [])
+    .filter((c) => c.status === 'TERKIRIM' && c.sent_at)
+    .map((c) => c.sent_at)
+    .sort();
+  const lastSentAt = sent.length > 0 ? sent[sent.length - 1] : null;
+  const progress = totalEarned > 0 ? Math.min(100, Math.round((totalPaid / totalEarned) * 100)) : 0;
+
+  let key = 'none';
+  if (totalEarned > 0 && pendingBalance <= 0) key = 'paid';
+  else if (totalEarned > 0 && totalPaid > 0) key = 'partial';
+  else if (totalEarned > 0) key = 'unpaid';
+
+  const labels = {
+    none: 'Belum ada komisi',
+    paid: 'Lunas · Sudah dikirim',
+    partial: 'Sebagian sudah dikirim',
+    unpaid: 'Belum dikirim',
+  };
+  return { key, label: labels[key], lastSentAt, progress };
+}
+
+/**
  * Keterangan cara hitung komisi yang ditampilkan ke admin (bahasa awam, sesuai aturan di atas).
  */
 export function commissionRuleNotes({ feePerTransaction = 10000, usesStoreAttribution: storeAttribution = false } = {}) {

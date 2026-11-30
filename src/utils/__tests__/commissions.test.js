@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { 
   calculateAdminCommissions, 
+  commissionPayoutStatus,
   createCommissionPayout,
   createCommissionBonus,
   buildCommissionRecap,
@@ -431,5 +432,29 @@ describe('transaksi Superadmin tidak pernah dihitung untuk admin', () => {
     const overview = calculateStoreFinancialOverview(transactions.map((t) => ({ ...t, price: 100000 })), accounts, 10000, new Date('2026-09-24T12:00:00'));
     // transaksi Budi milik admin lain dan transaksi Superadmin tidak dihitung: Wahyu tidak mendapat komisi dari keduanya
     expect(overview.totalCommissionLiability).toBe(0);
+  });
+});
+
+describe('commissionPayoutStatus', () => {
+  it('marks a month with no commission as none', () => {
+    expect(commissionPayoutStatus({ totalEarned: 0, totalPaid: 0, pendingBalance: 0 }).key).toBe('none');
+  });
+  it('marks an unpaid month', () => {
+    const s = commissionPayoutStatus({ totalEarned: 20000, totalPaid: 0, pendingBalance: 20000 });
+    expect(s).toMatchObject({ key: 'unpaid', label: 'Belum dikirim', lastSentAt: null, progress: 0 });
+  });
+  it('marks a partially paid month with the latest send date', () => {
+    const s = commissionPayoutStatus({
+      totalEarned: 20000, totalPaid: 5000, pendingBalance: 15000,
+      periodHistory: [
+        { status: 'TERKIRIM', amount: 2000, sent_at: '2026-11-02T10:00:00.000Z' },
+        { status: 'TERKIRIM', amount: 3000, sent_at: '2026-11-10T10:00:00.000Z' },
+      ],
+    });
+    expect(s).toMatchObject({ key: 'partial', lastSentAt: '2026-11-10T10:00:00.000Z', progress: 25 });
+  });
+  it('marks a fully paid month as lunas', () => {
+    const s = commissionPayoutStatus({ totalEarned: 20000, totalPaid: 20000, pendingBalance: 0 });
+    expect(s).toMatchObject({ key: 'paid', label: 'Lunas · Sudah dikirim', progress: 100 });
   });
 });
