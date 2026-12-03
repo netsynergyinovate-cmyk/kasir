@@ -104,8 +104,8 @@ const ReceiptThermal = ({ transaction, customer, companyInfo, session, onClose, 
 
     setIsSendingWa(true);
     try {
-      if (companyInfo?.watbizEnabled && companyInfo?.watbizToken) {
-        const response = await fetch('/api/watbiz', {
+      if (companyInfo?.whatsappEnabled && companyInfo?.apiMonitoringKey) {
+        const response = await fetch('/api/whatsapp', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -123,14 +123,14 @@ const ReceiptThermal = ({ transaction, customer, companyInfo, session, onClose, 
         if (response.ok && result.ok) {
           setToast({ title: 'Invoice WhatsApp Terkirim! ✅', sub: `Bukti resmi terkirim ke ${phone}` });
         } else {
-          console.warn('Watbiz kirim invoice gagal, membuka web:', result.error);
+          console.warn('Kirim invoice WA otomatis gagal, membuka web:', result.error);
           openWhatsAppDirect(phone);
         }
       } else {
         openWhatsAppDirect(phone);
       }
     } catch (err) {
-      console.warn('Gagal panggil Watbiz API:', err.message);
+      console.warn('Gagal kirim WA via aplikasi Monitoring:', err.message);
       openWhatsAppDirect(phone);
     } finally {
       setIsSendingWa(false);

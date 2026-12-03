@@ -343,7 +343,7 @@ const Pelanggan = ({
       const today = new Date();
       const dueDay = parseInt(waModalCust.due_date || waModalCust.dueDate || '0', 10);
       const daysLeft = dueDay > 0 ? (dueDay - today.getDate()) : 1;
-      const res = await fetch('/api/watbiz', {
+      const res = await fetch('/api/whatsapp', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -362,7 +362,7 @@ const Pelanggan = ({
         alert(`Pesan WhatsApp berhasil terkirim ke ${waModalCust.name} (${waModalCust.phone})`);
         setWaModalCust(null);
       } else {
-        alert(`Pengiriman otomatis gagal (${data.error || 'Watbiz API error'}). Membuka WhatsApp Web...`);
+        alert(`Pengiriman otomatis gagal (${data.error || 'Aplikasi Monitoring error'}). Membuka WhatsApp Web...`);
         handleSendWa();
       }
     } catch (err) {
@@ -1651,16 +1651,16 @@ const Pelanggan = ({
                 <MessageSquare size={12} />
                 <span>Kirim ke WhatsApp</span>
               </button>
-              {companyInfo?.watbizEnabled && companyInfo?.watbizToken && can('whatsapp.reminder') && (
+              {companyInfo?.whatsappEnabled && companyInfo?.apiMonitoringKey && can('whatsapp.reminder') && (
                 <button
                   type="button"
                   onClick={handleSendWaApi}
                   disabled={isSendingWaApi}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3.5 py-1.5 rounded-xl flex items-center gap-1 shadow-sm disabled:opacity-50 transition-all active:scale-95"
-                  title="Kirim pesan langsung via Watbiz API bot tanpa buka aplikasi WhatsApp"
+                  title="Kirim pesan langsung via aplikasi Monitoring tanpa buka aplikasi WhatsApp"
                 >
                   <Send size={12} className={isSendingWaApi ? 'animate-spin' : ''} />
-                  <span>{isSendingWaApi ? 'Mengirim...' : 'Kirim via Watbiz'}</span>
+                  <span>{isSendingWaApi ? 'Mengirim...' : 'Kirim via WA Otomatis'}</span>
                 </button>
               )}
             </div>

@@ -1,8 +1,8 @@
 {
   "rewrites": [
     {
-      "source": "/api/watbiz/(.*)",
-      "destination": "/api/watbiz"
+      "source": "/api/whatsapp/(.*)",
+      "destination": "/api/whatsapp"
     },
     {
       "source": "/((?!api/).*)",

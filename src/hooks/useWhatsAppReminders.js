@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { formatDueReminderMessage } from '../utils/whatsappTemplates';
 
 // Kirim pengingat jatuh tempo & peringatan isolir via WhatsApp — satu pelanggan (sendSingleReminder)
-// atau semua sekaligus (sendBatchReminders(list)). Watbiz dipakai kalau aktif & token terisi, kalau
+// atau semua sekaligus (sendBatchReminders(list)). Aplikasi Monitoring (NOC) dipakai kalau aktif & API key terisi, kalau
 // tidak jatuh ke wa.me manual (openWhatsAppReminderDirect). Daftar pelanggannya sendiri ditentukan
 // pemanggil — dipakai baik oleh Dashboard.jsx (jendela H-3 sampai jatuh tempo) maupun
 // DashboardSuperadmin.jsx (semua pelanggan yang belum bayar bulan ini), supaya mekanisme kirimnya
@@ -29,8 +29,8 @@ export function useWhatsAppReminders({ companyInfo, session }) {
     setSendingReminderId(cust.id);
     setReminderFeedback(null);
     try {
-      if (companyInfo.watbizEnabled && companyInfo.watbizToken) {
-        const res = await fetch('/api/watbiz', {
+      if (companyInfo.whatsappEnabled && companyInfo.apiMonitoringKey) {
+        const res = await fetch('/api/whatsapp', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -54,7 +54,7 @@ export function useWhatsAppReminders({ companyInfo, session }) {
         openWhatsAppReminderDirect(cust, daysLeft);
       }
     } catch (err) {
-      console.warn('Gagal panggil Watbiz API:', err.message);
+      console.warn('Gagal kirim WhatsApp via aplikasi Monitoring:', err.message);
       openWhatsAppReminderDirect(cust, daysLeft);
     } finally {
       setSendingReminderId(null);
@@ -68,14 +68,14 @@ export function useWhatsAppReminders({ companyInfo, session }) {
       return;
     }
 
-    if (!window.confirm(`Kirim pesan pengingat jatuh tempo & peringatan isolir ke ${targets.length} pelanggan secara masal via Watbiz?`)) {
+    if (!window.confirm(`Kirim pesan pengingat jatuh tempo & peringatan isolir ke ${targets.length} pelanggan secara masal via WhatsApp otomatis?`)) {
       return;
     }
 
     setIsSendingBatch(true);
     setReminderFeedback(null);
     try {
-      const res = await fetch('/api/watbiz', {
+      const res = await fetch('/api/whatsapp', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -95,7 +95,7 @@ export function useWhatsAppReminders({ companyInfo, session }) {
           message: `Selesai: ${data.success} pengingat isolir berhasil dikirim${data.failed > 0 ? `, ${data.failed} gagal` : ''} dari total ${data.total} pelanggan.`,
         });
       } else {
-        setReminderFeedback({ type: 'error', message: data.error || 'Gagal mengirim pengingat masal via Watbiz.' });
+        setReminderFeedback({ type: 'error', message: data.error || 'Gagal mengirim pengingat masal via aplikasi Monitoring.' });
       }
     } catch (err) {
       setReminderFeedback({ type: 'error', message: 'Koneksi error: ' + err.message });

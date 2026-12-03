@@ -39,24 +39,24 @@ describe('useWhatsAppReminders', () => {
 
   const cust = { id: 'c1', name: 'Ani', phone: '0812345678', dueDiff: 1 };
 
-  it('sends via Watbiz API and reports success when it is enabled and configured', async () => {
+  it('sends via the Monitoring (NOC) API and reports success when it is enabled and configured', async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ ok: true }) }));
     vi.stubGlobal('fetch', fetchMock);
-    await renderProbe({ companyInfo: { watbizEnabled: true, watbizToken: 'tok' } });
+    await renderProbe({ companyInfo: { whatsappEnabled: true, apiMonitoringKey: 'noc_tok' } });
 
     await act(async () => {
       await controls.state.sendSingleReminder(cust);
     });
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/watbiz', expect.objectContaining({ method: 'POST' }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/whatsapp', expect.objectContaining({ method: 'POST' }));
     expect(container.querySelector('output').textContent).toContain('success:');
     expect(controls.state.sendingReminderId).toBeNull();
   });
 
-  it('falls back to opening wa.me when Watbiz is disabled', async () => {
+  it('falls back to opening wa.me when WhatsApp is disabled', async () => {
     const openMock = vi.fn();
     vi.stubGlobal('open', openMock);
-    await renderProbe({ companyInfo: { watbizEnabled: false } });
+    await renderProbe({ companyInfo: { whatsappEnabled: false } });
 
     await act(async () => {
       await controls.state.sendSingleReminder(cust);
@@ -66,11 +66,11 @@ describe('useWhatsAppReminders', () => {
     expect(container.querySelector('output').textContent).toContain('info:');
   });
 
-  it('falls back to wa.me when the Watbiz API call fails', async () => {
+  it('falls back to wa.me when the Monitoring API call fails', async () => {
     const openMock = vi.fn();
     vi.stubGlobal('open', openMock);
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
-    await renderProbe({ companyInfo: { watbizEnabled: true, watbizToken: 'tok' } });
+    await renderProbe({ companyInfo: { whatsappEnabled: true, apiMonitoringKey: 'noc_tok' } });
 
     await act(async () => {
       await controls.state.sendSingleReminder(cust);
@@ -83,7 +83,7 @@ describe('useWhatsAppReminders', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('alert', vi.fn());
-    await renderProbe({ companyInfo: { watbizEnabled: true, watbizToken: 'tok' } });
+    await renderProbe({ companyInfo: { whatsappEnabled: true, apiMonitoringKey: 'noc_tok' } });
 
     await act(async () => {
       await controls.state.sendSingleReminder({ id: 'c2', name: 'Budi', phone: '' });
@@ -97,7 +97,7 @@ describe('useWhatsAppReminders', () => {
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ ok: true, success: 2, failed: 0, total: 2 }) }));
     vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('confirm', vi.fn(() => false));
-    await renderProbe({ companyInfo: { watbizEnabled: true, watbizToken: 'tok' } });
+    await renderProbe({ companyInfo: { whatsappEnabled: true, apiMonitoringKey: 'noc_tok' } });
 
     const list = [cust, { id: 'c3', name: 'Citra', phone: '' }];
 
@@ -120,7 +120,7 @@ describe('useWhatsAppReminders', () => {
     vi.stubGlobal('alert', vi.fn());
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    await renderProbe({ companyInfo: { watbizEnabled: true, watbizToken: 'tok' } });
+    await renderProbe({ companyInfo: { whatsappEnabled: true, apiMonitoringKey: 'noc_tok' } });
 
     await act(async () => {
       await controls.state.sendBatchReminders([{ id: 'c4', name: 'Dedi', phone: '' }]);

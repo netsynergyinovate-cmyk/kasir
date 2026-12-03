@@ -1,8 +1,8 @@
 import process from 'node:process';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { verifyStaff, verifySuperadmin, verifyPermission } from '../_lib/verifySuperadmin.js';
+import { verifySuperadmin, verifyPermission } from '../_lib/verifySuperadmin.js';
 import { getServiceClient } from '../_lib/supabaseAdmin.js';
-import { sendWatbizMessage, registerWatbizWebhook, getWatbizProfile } from '../_lib/watbizClient.js';
+import { sendWaMessage, loadWaConfig, isWaConfigured } from '../_lib/nocWhatsappClient.js';
 import { syncPayment } from '../_lib/paymentSync.js';
 import {
   cleanPhoneNumber,
@@ -14,15 +14,15 @@ import {
 } from '../../src/utils/whatsappTemplates.js';
 import { formatRupiah } from '../../src/utils/format.js';
 
-const TEST_MESSAGE = 'Tes koneksi Watbiz dari KAsir berhasil ✅';
+const TEST_MESSAGE = 'Tes koneksi WhatsApp (via aplikasi Monitoring) dari KAsir berhasil ✅';
 
 // Webhook inbound bisa membuat transaksi LUNAS otomatis, jadi wajib diautentikasi dengan secret bersama.
-// Secret dikirim Watbiz lewat query `?secret=` di URL webhook (ditambahkan otomatis saat register-webhook)
+// NOC meneruskan pesan masuk ke URL webhook ini (WHATSAPP_FORWARD_URL di server NOC) dengan query `?secret=`,
 // atau header `x-webhook-secret`.
 function checkWebhookSecret(req) {
-  const expected = process.env.WATBIZ_WEBHOOK_SECRET || '';
+  const expected = process.env.WHATSAPP_WEBHOOK_SECRET || '';
   if (!expected) {
-    return { ok: false, status: 503, error: 'WATBIZ_WEBHOOK_SECRET belum dikonfigurasi di server.' };
+    return { ok: false, status: 503, error: 'WHATSAPP_WEBHOOK_SECRET belum dikonfigurasi di server.' };
   }
 
   let provided = req.headers?.['x-webhook-secret'] || req.query?.secret || '';
@@ -39,25 +39,8 @@ function checkWebhookSecret(req) {
   return { ok: true };
 }
 
-// Secret tidak boleh muncul di log maupun respons yang bisa dilihat staff.
-function redactSecret(value) {
-  const secret = process.env.WATBIZ_WEBHOOK_SECRET || '';
-  const text = typeof value === 'string' ? value : JSON.stringify(value ?? null);
-  return secret ? text.split(secret).join('***') : text;
-}
-
-function redactBody(body) {
-  return typeof body === 'string' ? redactSecret(body) : JSON.parse(redactSecret(body));
-}
-
-function withWebhookSecret(webhookUrl) {
-  const secret = process.env.WATBIZ_WEBHOOK_SECRET || '';
-  if (!secret || /[?&]secret=/.test(webhookUrl)) return webhookUrl;
-  return `${webhookUrl}${webhookUrl.includes('?') ? '&' : '?'}secret=${encodeURIComponent(secret)}`;
-}
-
 /**
- * Ekstraksi mendalam URL media/foto dari segala macam format webhook (Watbiz, Baileys, Meta, WPPConnect)
+ * Ekstraksi mendalam URL media/foto dari segala macam format webhook (Fonnte, Baileys, Meta, WPPConnect)
  */
 function extractAnyMediaUrl(obj) {
   if (!obj) return null;
@@ -131,7 +114,7 @@ function extractAnyMediaUrl(obj) {
 
 
 /**
- * Helper ekstraksi pesan & nomor dari webhook Watbiz yang fleksibel
+ * Helper ekstraksi pesan & nomor dari webhook gateway yang fleksibel
  */
 function parseWebhookPayload(rawPayload = {}) {
   let body = rawPayload;
@@ -157,7 +140,7 @@ function parseWebhookPayload(rawPayload = {}) {
     } catch { /* biarkan data tetap string */ }
   }
 
-  // 1. Ekstraksi nomor pengirim dari berbagai format gateway (Watbiz, Baileys, WPPConnect, Meta Cloud)
+  // 1. Ekstraksi nomor pengirim dari berbagai format gateway (Fonnte, Baileys, WPPConnect, Meta Cloud)
   const rawFrom =
     body.phone ||
     body.number ||
@@ -294,7 +277,7 @@ function parseWebhookPayload(rawPayload = {}) {
 export default async function handler(req, res) {
   // 1. GET: Webhook verification / health check
   if (req.method === 'GET') {
-    res.status(200).json({ ok: true, service: 'kasir-watbiz-dispatcher', time: new Date().toISOString() });
+    res.status(200).json({ ok: true, service: 'kasir-whatsapp-dispatcher', time: new Date().toISOString() });
     return;
   }
 
@@ -321,7 +304,7 @@ export default async function handler(req, res) {
   const isWebhook = !action || action === 'webhook' || Boolean(req.url?.includes('webhook')) || Boolean(body.event) || Boolean(body.data);
 
   // =========================================================================
-  // 2. INBOUND WEBHOOK (Diterima dari Watbiz saat pelanggan mengirim pesan/bukti)
+  // 2. INBOUND WEBHOOK (Diteruskan aplikasi Monitoring/NOC saat pelanggan mengirim pesan/bukti)
   // =========================================================================
   if (isWebhook && (!action || action === 'webhook')) {
     const secretCheck = checkWebhookSecret(req);
@@ -440,7 +423,7 @@ export default async function handler(req, res) {
     // Catat log awal seluruh pesan masuk agar selalu transparan dan terpantau detail di Pengaturan
     let inboundLogId = null;
     try {
-      const logInsertRes = await adminClient.from('watbiz_logs').insert({
+      const logInsertRes = await adminClient.from('whatsapp_logs').insert({
         phone_number: effectivePhone || senderPhone || 'NO_PHONE',
         message: text 
           ? (isImage ? `[Foto Bukti Masuk] ${text}` : text) 
@@ -466,7 +449,7 @@ export default async function handler(req, res) {
         inboundLogId = logInsertRes.data[0].id;
       }
     } catch (logErr) {
-      console.warn('Gagal mencatat inbound watbiz_logs:', logErr.message);
+      console.warn('Gagal mencatat inbound whatsapp_logs:', logErr.message);
     }
 
     // Abaikan jika pesan berasal dari bot sendiri (outgoing)
@@ -480,16 +463,19 @@ export default async function handler(req, res) {
       return;
     }
 
-    // Ambil token Watbiz & info perusahaan dari company_settings
+    // Ambil konfigurasi WhatsApp (NOC) & info perusahaan dari company_settings
     const { data: settings } = await adminClient.from('company_settings').select('*').eq('id', 1).maybeSingle();
-    const watbizToken = settings?.watbiz_token || process.env.WATBIZ_TOKEN || '';
-    const watbizEnabled = settings?.watbiz_enabled ?? true;
+    const waConfig = {
+      url: settings?.api_monitoring_url || process.env.NOC_API_URL || '',
+      apiKey: settings?.api_monitoring_key || process.env.NOC_API_KEY || '',
+    };
+    const whatsappEnabled = (settings?.whatsapp_enabled ?? true) && isWaConfigured(waConfig);
 
     // A. Nomor belum terdaftar di database pelanggan
     if (!customer) {
-      if (watbizEnabled && watbizToken && effectivePhone && !isLid) {
+      if (whatsappEnabled && effectivePhone && !isLid) {
         const unregMsg = formatUnregisteredNumberMessage(effectivePhone, settings);
-        await sendWatbizMessage(watbizToken, { number: effectivePhone, message: unregMsg }).catch(() => {});
+        await sendWaMessage(waConfig, { number: effectivePhone, message: unregMsg }).catch(() => {});
       }
       res.status(200).json({ ok: true, status: 'unregistered_customer', phone: senderPhone });
       return;
@@ -510,10 +496,10 @@ export default async function handler(req, res) {
         // Balas minta kirimkan FOTO bukti pembayaran
         let replyOk = false;
         let replyError = null;
-        if (watbizEnabled && watbizToken && effectivePhone) {
+        if (whatsappEnabled && effectivePhone) {
           const reqMsg = formatProofPhotoRequiredMessage(customer, settings);
           try {
-            const replyResult = await sendWatbizMessage(watbizToken, { number: effectivePhone, message: reqMsg });
+            const replyResult = await sendWaMessage(waConfig, { number: effectivePhone, message: reqMsg });
             replyOk = replyResult.ok;
             if (!replyResult.ok) replyError = replyResult.body?.message || JSON.stringify(replyResult.body);
           } catch (err) {
@@ -522,7 +508,7 @@ export default async function handler(req, res) {
         }
 
         try {
-          await adminClient.from('watbiz_logs').insert({
+          await adminClient.from('whatsapp_logs').insert({
             phone_number: effectivePhone,
             message: `[Minta Foto Bukti] ${customer.name}: "${text}"`,
             kind: 'inbound_request_proof',
@@ -544,9 +530,9 @@ export default async function handler(req, res) {
       }
 
       // Balas panduan jika pelanggan hanya menyapa biasa
-      if (watbizEnabled && watbizToken && effectivePhone && /\b(halo|hai|p|pagi|siang|malam|assalamualaikum|tes)\b/i.test(text)) {
+      if (whatsappEnabled && effectivePhone && /\b(halo|hai|p|pagi|siang|malam|assalamualaikum|tes)\b/i.test(text)) {
         const helpMsg = `Halo Bapak/Ibu *${customer.name}*!\n\nAda yang bisa kami bantu dari *${settings?.name || 'PT Net Synergy Inovate'}*?\n\nUntuk konfirmasi pembayaran internet bulanan, silakan langsung kirimkan *FOTO BUKTI STRUK TRANSFER* Anda di sini 📸. Sistem kami akan otomatis memverifikasi dan memperbarui status layanan internet Anda. Terima kasih! 🙏`;
-        await sendWatbizMessage(watbizToken, { number: effectivePhone, message: helpMsg }).catch(() => {});
+        await sendWaMessage(waConfig, { number: effectivePhone, message: helpMsg }).catch(() => {});
       }
 
       res.status(200).json({ ok: true, status: 'message_received_non_payment' });
@@ -557,7 +543,7 @@ export default async function handler(req, res) {
     // foto tidak diverifikasi, jadi salah orang = pelanggan lain tercatat LUNAS. Serahkan ke admin.
     if (matchedBy !== 'phone') {
       try {
-        await adminClient.from('watbiz_logs').insert({
+        await adminClient.from('whatsapp_logs').insert({
           phone_number: effectivePhone || senderPhone || 'NO_PHONE',
           message: `[Perlu Verifikasi Manual] Foto bukti dari "${senderName || 'tanpa nama'}" cocok nama dengan ${customer.name}`,
           kind: 'inbound_manual_review',
@@ -607,10 +593,10 @@ export default async function handler(req, res) {
       const existing = recentTrx[0];
       let replyOk = false;
 
-      if (watbizEnabled && watbizToken && effectivePhone) {
+      if (whatsappEnabled && effectivePhone) {
         const confirmMsg = formatAutoPaymentConfirmedMessage(customer, existing, settings);
         try {
-          const replyResult = await sendWatbizMessage(watbizToken, { number: effectivePhone, message: confirmMsg });
+          const replyResult = await sendWaMessage(waConfig, { number: effectivePhone, message: confirmMsg });
           replyOk = replyResult.ok;
         } catch (e) {
           console.warn('Gagal kirim ulang balasan WA:', e.message);
@@ -708,7 +694,7 @@ export default async function handler(req, res) {
           whatsappMessageId: messageId || null,
           needsPhotoAttachment: !proofImage,
         };
-        await adminClient.from('watbiz_logs').update({
+        await adminClient.from('whatsapp_logs').update({
           response_detail: JSON.stringify(updatedInboundDetail)
         }).eq('id', inboundLogId);
       } catch (e) {
@@ -726,10 +712,10 @@ export default async function handler(req, res) {
     // 5. Kirim balasan WhatsApp resmi: "Terima kasih atas pembayaran Anda!"
     let replyOk = false;
     let replyError = null;
-    if (watbizEnabled && watbizToken && effectivePhone) {
+    if (whatsappEnabled && effectivePhone) {
       const confirmMsg = formatAutoPaymentConfirmedMessage(customer, newTransaction, settings);
       try {
-        const replyResult = await sendWatbizMessage(watbizToken, { number: effectivePhone, message: confirmMsg });
+        const replyResult = await sendWaMessage(waConfig, { number: effectivePhone, message: confirmMsg });
         replyOk = replyResult.ok;
         if (!replyResult.ok) {
           replyError = replyResult.body?.message || JSON.stringify(replyResult.body);
@@ -742,7 +728,7 @@ export default async function handler(req, res) {
 
     // 6. Catat log transaksi sukses dengan foto bukti dan rincian lengkap
     try {
-      await adminClient.from('watbiz_logs').insert({
+      await adminClient.from('whatsapp_logs').insert({
         phone_number: effectivePhone,
         message: `Auto-Payment Berhasil: ${customer.name} - ${newTransaction.package_name} (${formatRupiah(newTransaction.price)})`,
         kind: 'auto_payment',
@@ -790,9 +776,12 @@ export default async function handler(req, res) {
       return;
     }
 
-    const { token, to, senderName } = body;
-    if (!token) {
-      res.status(400).json({ error: 'Token Watbiz belum diisi.' });
+    const { to, senderName } = body;
+    // Form Pengaturan boleh menguji URL/key yang belum tersimpan; selain itu pakai yang tersimpan.
+    const saved = await loadWaConfig(staff.adminClient);
+    const waConfig = { url: body.url || saved.url, apiKey: body.apiKey || saved.apiKey };
+    if (!isWaConfigured(waConfig)) {
+      res.status(400).json({ error: 'URL / API Key aplikasi Monitoring (NOC) belum diisi.' });
       return;
     }
     if (!to) {
@@ -803,13 +792,13 @@ export default async function handler(req, res) {
     const targetPhone = cleanPhoneNumber(to);
     let result;
     try {
-      result = await sendWatbizMessage(token, { number: targetPhone, message: TEST_MESSAGE });
+      result = await sendWaMessage(waConfig, { number: targetPhone, message: TEST_MESSAGE });
     } catch (err) {
       result = { ok: false, status: 0, body: { error: err.message } };
     }
 
     try {
-      await staff.adminClient.from('watbiz_logs').insert({
+      await staff.adminClient.from('whatsapp_logs').insert({
         phone_number: targetPhone,
         message: TEST_MESSAGE,
         kind: 'test',
@@ -818,97 +807,12 @@ export default async function handler(req, res) {
         sender_name: senderName || null,
       });
     } catch (logErr) {
-      console.error('Gagal mencatat watbiz_logs:', logErr.message);
+      console.error('Gagal mencatat whatsapp_logs:', logErr.message);
     }
 
     res.status(200).json(result);
     return;
   }
-
-  // B. Action: 'register-webhook' (Daftarkan URL Webhook ke sistem Watbiz via API v2)
-  if (action === 'register-webhook') {
-    const staff = await verifySuperadmin(req);
-    if (staff.error) {
-      res.status(staff.error.status).json({ error: staff.error.message });
-      return;
-    }
-
-    const { token, webhookUrl } = body;
-    let finalToken = token;
-    if (!finalToken) {
-      const { data: setRow } = await staff.adminClient.from('company_settings').select('watbiz_token').eq('id', 1).maybeSingle();
-      finalToken = setRow?.watbiz_token || process.env.WATBIZ_TOKEN || '';
-    }
-
-    if (!finalToken) {
-      res.status(400).json({ error: 'Token Watbiz belum diisi.' });
-      return;
-    }
-    if (!webhookUrl) {
-      res.status(400).json({ error: 'URL Webhook wajib diisi.' });
-      return;
-    }
-
-    let result;
-    try {
-      result = await registerWatbizWebhook(finalToken, withWebhookSecret(webhookUrl));
-    } catch (err) {
-      result = { ok: false, status: 0, body: { error: err.message } };
-    }
-
-    try {
-      await staff.adminClient.from('watbiz_logs').insert({
-        phone_number: 'WEBHOOK_CONFIG',
-        message: `Daftar Webhook Watbiz: ${webhookUrl}`,
-        kind: 'test',
-        status: result.ok ? 'success' : 'failed',
-        response_detail: redactSecret(result.body).slice(0, 500),
-        sender_name: staff.callerId || null,
-      });
-    } catch (logErr) {
-      console.error('Gagal mencatat watbiz_logs:', logErr.message);
-    }
-
-    res.status(200).json({ ...result, body: redactBody(result.body) });
-    return;
-  }
-
-  // C. Action: 'get-webhook' (Mengambil URL Webhook & status akun yang sedang aktif di Watbiz)
-  if (action === 'get-webhook') {
-    const staff = await verifyStaff(req);
-    if (staff.error) {
-      res.status(staff.error.status).json({ error: staff.error.message });
-      return;
-    }
-
-    const { data: setRow } = await staff.adminClient.from('company_settings').select('watbiz_token').eq('id', 1).maybeSingle();
-    const finalToken = body.token || setRow?.watbiz_token || process.env.WATBIZ_TOKEN || '';
-
-    if (!finalToken) {
-      res.status(400).json({ error: 'Token Watbiz belum diatur di Pengaturan.' });
-      return;
-    }
-
-    let result;
-    try {
-      result = await getWatbizProfile(finalToken);
-    } catch (err) {
-      result = { ok: false, status: 0, body: { error: err.message } };
-    }
-
-    const safeBody = redactBody(result.body);
-    res.status(200).json({
-      ok: result.ok,
-      status: result.status,
-      webhookUrl: safeBody?.data?.webhook_url || null,
-      device: safeBody?.data?.name || null,
-      credit: safeBody?.data?.credit ?? null,
-      whatsappCredit: safeBody?.data?.whatsapp_credit ?? null,
-      raw: safeBody,
-    });
-    return;
-  }
-
 
   // C. Action: 'send-invoice' (Kirim Invoice WhatsApp Resmi Pasca-Kasir)
   if (action === 'send-invoice') {
@@ -930,23 +834,22 @@ export default async function handler(req, res) {
       return;
     }
 
-    // Ambil token Watbiz dari settings atau request
-    const token = companyInfo?.watbizToken || body.token;
-    if (!token) {
-      res.status(400).json({ error: 'Integrasi WhatsApp belum aktif atau token Watbiz belum diatur.' });
+    const waConfig = await loadWaConfig(staff.adminClient);
+    if (!isWaConfigured(waConfig)) {
+      res.status(400).json({ error: 'Integrasi WhatsApp belum aktif: URL / API Key aplikasi Monitoring (NOC) belum diatur.' });
       return;
     }
 
     const message = formatPaymentInvoiceMessage(transaction, customer, companyInfo);
     let result;
     try {
-      result = await sendWatbizMessage(token, { number: phone, message });
+      result = await sendWaMessage(waConfig, { number: phone, message });
     } catch (err) {
       result = { ok: false, status: 0, body: { error: err.message } };
     }
 
     try {
-      await staff.adminClient.from('watbiz_logs').insert({
+      await staff.adminClient.from('whatsapp_logs').insert({
         phone_number: phone,
         message,
         kind: 'invoice',
@@ -982,22 +885,22 @@ export default async function handler(req, res) {
       return;
     }
 
-    const token = companyInfo?.watbizToken || body.token;
-    if (!token) {
-      res.status(400).json({ error: 'Token Watbiz belum diatur.' });
+    const waConfig = await loadWaConfig(staff.adminClient);
+    if (!isWaConfigured(waConfig)) {
+      res.status(400).json({ error: 'Integrasi WhatsApp belum aktif: URL / API Key aplikasi Monitoring (NOC) belum diatur.' });
       return;
     }
 
     const message = formatDueReminderMessage(customer, daysLeft, companyInfo);
     let result;
     try {
-      result = await sendWatbizMessage(token, { number: phone, message });
+      result = await sendWaMessage(waConfig, { number: phone, message });
     } catch (err) {
       result = { ok: false, status: 0, body: { error: err.message } };
     }
 
     try {
-      await staff.adminClient.from('watbiz_logs').insert({
+      await staff.adminClient.from('whatsapp_logs').insert({
         phone_number: phone,
         message,
         kind: 'reminder',
@@ -1020,9 +923,9 @@ export default async function handler(req, res) {
     }
 
     const { customers = [], companyInfo, senderName } = body;
-    const token = companyInfo?.watbizToken || body.token;
-    if (!token) {
-      res.status(400).json({ error: 'Token Watbiz belum diatur.' });
+    const waConfig = await loadWaConfig(staff.adminClient);
+    if (!isWaConfigured(waConfig)) {
+      res.status(400).json({ error: 'Integrasi WhatsApp belum aktif: URL / API Key aplikasi Monitoring (NOC) belum diatur.' });
       return;
     }
 
@@ -1041,7 +944,7 @@ export default async function handler(req, res) {
       const message = formatDueReminderMessage(cust, daysLeft, companyInfo);
 
       try {
-        const resKirim = await sendWatbizMessage(token, { number: phone, message });
+        const resKirim = await sendWaMessage(waConfig, { number: phone, message });
         if (resKirim.ok) sent++; else failed++;
         logs.push({
           phone_number: phone,
@@ -1060,7 +963,7 @@ export default async function handler(req, res) {
 
     if (logs.length > 0) {
       try {
-        await staff.adminClient.from('watbiz_logs').insert(logs);
+        await staff.adminClient.from('whatsapp_logs').insert(logs);
       } catch { /* log opsional */ }
     }
 

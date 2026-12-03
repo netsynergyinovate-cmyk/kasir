@@ -28,13 +28,13 @@ describe('resolveApiFile', () => {
     expect(resolveApiFile('/api/', apiDir)).toBeNull();
   });
 
-  it('maps directory index like /api/watbiz to api/watbiz/index.js if index.js exists', () => {
+  it('maps directory index like /api/whatsapp to api/whatsapp/index.js if index.js exists', () => {
     const realApiDir = path.resolve(__dirname, '../../api');
-    expect(resolveApiFile('/api/watbiz', realApiDir)).toBe(path.join(realApiDir, 'watbiz', 'index.js'));
+    expect(resolveApiFile('/api/whatsapp', realApiDir)).toBe(path.join(realApiDir, 'whatsapp', 'index.js'));
   });
 
-  it('rewrites subpaths like /api/watbiz/webhook to api/watbiz/index.js', () => {
+  it('rewrites subpaths like /api/whatsapp/webhook to api/whatsapp/index.js', () => {
     const realApiDir = path.resolve(__dirname, '../../api');
-    expect(resolveApiFile('/api/watbiz/webhook', realApiDir)).toBe(path.join(realApiDir, 'watbiz', 'index.js'));
+    expect(resolveApiFile('/api/whatsapp/webhook', realApiDir)).toBe(path.join(realApiDir, 'whatsapp', 'index.js'));
   });
 });

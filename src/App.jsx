@@ -50,8 +50,7 @@ const INIT_COMPANY = {
   apiMonitoringUrl: '',
   apiMonitoringKey: localStorage.getItem('api_monitoring_key') || '',
   apiMonitoringEnabled: localStorage.getItem('api_monitoring_enabled') === 'true',
-  watbizToken: localStorage.getItem('watbiz_token') || '51dad347-d267-4254-9858-3e3b19c76c53',
-  watbizEnabled: localStorage.getItem('watbiz_enabled') !== 'false',
+  whatsappEnabled: localStorage.getItem('whatsapp_enabled') !== 'false',
   idleLockExemptSuperadmin: false
 };
 
@@ -372,8 +371,7 @@ export default function App() {
             adminFee: settingsData.admin_fee || 10000,
             apiMonitoringUrl: settingsData.api_monitoring_url || '',
             apiMonitoringKey: finalKey,
-            watbizToken: settingsData.watbiz_token || localStorage.getItem('watbiz_token') || '51dad347-d267-4254-9858-3e3b19c76c53',
-            watbizEnabled: settingsData.watbiz_enabled ?? (localStorage.getItem('watbiz_enabled') !== 'false'),
+            whatsappEnabled: settingsData.whatsapp_enabled ?? (localStorage.getItem('whatsapp_enabled') !== 'false'),
             idleLockExemptSuperadmin: settingsData.idle_lock_exempt_superadmin || false
           });
         }
@@ -681,15 +679,15 @@ export default function App() {
       // Automasi pengiriman data ke Billing Monitoring System
       sendPaymentToBillingSystem(newTrx, companyInfo);
 
-      // Automasi pengiriman Invoice WhatsApp ke Pelanggan via Watbiz
-      if (companyInfo.watbizEnabled && companyInfo.watbizToken && can('whatsapp.invoice')) {
+      // Automasi pengiriman Invoice WhatsApp ke Pelanggan via aplikasi Monitoring (NOC)
+      if (companyInfo.whatsappEnabled && companyInfo.apiMonitoringKey && can('whatsapp.invoice')) {
         const targetCust = customers.find(c => 
           (custId && (c.id === custId || c.custid === custId)) || 
           (c.name && newTrx.customerName && c.name.trim().toLowerCase() === newTrx.customerName.trim().toLowerCase())
         );
         const custPhone = targetCust?.phone || newTrx.customerPhone || newTrx.phone;
         if (custPhone) {
-          fetch('/api/watbiz', {
+          fetch('/api/whatsapp', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -936,15 +934,11 @@ export default function App() {
         api_monitoring_url: mergedSettings.apiMonitoringUrl || '',
         api_monitoring_key: keyToSave,
         api_monitoring_enabled: mergedSettings.apiMonitoringEnabled ?? false,
-        watbiz_token: mergedSettings.watbizToken || '',
-        watbiz_enabled: mergedSettings.watbizEnabled ?? false,
+        whatsapp_enabled: mergedSettings.whatsappEnabled ?? false,
         idle_lock_exempt_superadmin: mergedSettings.idleLockExemptSuperadmin ?? false
       };
-      if (mergedSettings.watbizToken) {
-        localStorage.setItem('watbiz_token', mergedSettings.watbizToken);
-      }
-      if (mergedSettings.watbizEnabled !== undefined) {
-        localStorage.setItem('watbiz_enabled', mergedSettings.watbizEnabled ? 'true' : 'false');
+      if (mergedSettings.whatsappEnabled !== undefined) {
+        localStorage.setItem('whatsapp_enabled', mergedSettings.whatsappEnabled ? 'true' : 'false');
       }
       const { error } = await supabase.from('company_settings').upsert(payload);
       if (error) throw error;
