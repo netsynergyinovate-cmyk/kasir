@@ -78,3 +78,35 @@ export function bearingDegrees(a, b) {
     - Math.sin(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.cos(toRad(b.lng - a.lng));
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
+
+// Tempelkan posisi GPS ke garis jalan rute (line = [[lat, lng], ...]) supaya penanda tidak melompat keluar jalan
+// karena GPS meleset. Di luar maxMeters dari jalur posisi asli dipakai (admin memang keluar jalur).
+// Hasil: { lat, lng, bearing } dengan bearing = arah ruas jalan, atau null bila tidak ditempel.
+export function snapToRoute(position, line, maxMeters = 40) {
+  if (!position || !line || line.length < 2) return null;
+  // Proyeksi datar lokal (meter) di sekitar posisi; cukup akurat untuk jarak puluhan meter.
+  const mPerLat = 111320;
+  const mPerLng = 111320 * Math.cos((position.lat * Math.PI) / 180);
+  const toXY = ([lat, lng]) => [(lng - position.lng) * mPerLng, (lat - position.lat) * mPerLat];
+  let best = null;
+  for (let i = 0; i < line.length - 1; i += 1) {
+    const [ax, ay] = toXY(line[i]);
+    const [bx, by] = toXY(line[i + 1]);
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+    const px = ax + t * dx;
+    const py = ay + t * dy;
+    const dist = Math.hypot(px, py);
+    if (!best || dist < best.dist) best = { dist, px, py, i };
+  }
+  if (best.dist > maxMeters) return null;
+  const [aLat, aLng] = line[best.i];
+  const [bLat, bLng] = line[best.i + 1];
+  return {
+    lat: position.lat + best.py / mPerLat,
+    lng: position.lng + best.px / mPerLng,
+    bearing: bearingDegrees({ lat: aLat, lng: aLng }, { lat: bLat, lng: bLng }),
+  };
+}

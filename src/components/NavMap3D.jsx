@@ -23,6 +23,7 @@ const STYLE = {
 };
 const PITCH = 60;
 const ZOOM = 18;
+const GLIDE_MS = 900;
 const MIN_MOVE_FOR_HEADING = 5; // meter; di bawah ini arah dari selisih posisi hanya getaran GPS
 
 const lngLat = (p) => [p.lng, p.lat];
@@ -54,6 +55,7 @@ const NavMap3D = ({ position, target, routeLine }) => {
   const meRef = useRef(null);
   const targetRef = useRef(null);
   const headingRef = useRef({ value: null, from: null });
+  const glideRef = useRef(0);
   const [ready, setReady] = useState(false);
   const [follow, setFollow] = useState(true);
 
@@ -79,6 +81,7 @@ const NavMap3D = ({ position, target, routeLine }) => {
     map.on('dragstart', () => setFollow(false));
     map.on('rotatestart', (e) => { if (e.originalEvent) setFollow(false); });
     return () => {
+      cancelAnimationFrame(glideRef.current);
       map.remove();
       mapRef.current = null;
       meRef.current = null;
@@ -119,7 +122,19 @@ const NavMap3D = ({ position, target, routeLine }) => {
       meRef.current = new maplibregl.Marker({ element: arrowElement(), rotationAlignment: 'map', pitchAlignment: 'map' })
         .setLngLat(lngLat(position)).addTo(map);
     }
-    meRef.current.setLngLat(lngLat(position)).setRotation(bearing);
+    meRef.current.setRotation(bearing);
+    // Geser panah mulus ke titik baru selama kamera bergerak, supaya tidak melompat-lompat.
+    cancelAnimationFrame(glideRef.current);
+    const from = meRef.current.getLngLat();
+    const to = lngLat(position);
+    const startedAt = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - startedAt) / GLIDE_MS);
+      const eased = t * (2 - t);
+      meRef.current?.setLngLat([from.lng + (to[0] - from.lng) * eased, from.lat + (to[1] - from.lat) * eased]);
+      if (t < 1) glideRef.current = requestAnimationFrame(step);
+    };
+    glideRef.current = requestAnimationFrame(step);
 
     if (follow) {
       const height = containerRef.current?.clientHeight || 400;
@@ -129,7 +144,7 @@ const NavMap3D = ({ position, target, routeLine }) => {
         pitch: PITCH,
         zoom: Math.max(map.getZoom(), 16),
         padding: { top: height * 0.45, bottom: 0, left: 0, right: 0 }, // posisi admin di sepertiga bawah layar
-        duration: 900,
+        duration: GLIDE_MS,
       });
     }
   }, [position, target, follow]);

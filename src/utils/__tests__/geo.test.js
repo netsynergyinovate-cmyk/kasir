@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseCoordinates, googleMapsNavUrl, googleMapsRouteUrl, formatDistance, formatDuration, distanceMeters } from '../geo';
+import { parseCoordinates, googleMapsNavUrl, googleMapsRouteUrl, formatDistance, formatDuration, distanceMeters, snapToRoute } from '../geo';
 
 describe('parseCoordinates', () => {
   it('parses a "lat, lng" pair', () => {
@@ -81,5 +81,29 @@ describe('distanceMeters', () => {
     const meters = distanceMeters({ lat: -6.2, lng: 106.8 }, { lat: -6.2009, lng: 106.8 });
     expect(meters).toBeGreaterThan(95);
     expect(meters).toBeLessThan(105);
+  });
+});
+
+describe('snapToRoute', () => {
+  // Jalan lurus ke utara lalu belok ke timur.
+  const line = [[-6.2, 106.8], [-6.199, 106.8], [-6.199, 106.801]];
+
+  it('menempelkan posisi yang meleset ~15 m ke jalan, dengan arah ruasnya', () => {
+    const snapped = snapToRoute({ lat: -6.1995, lng: 106.80013 }, line);
+    expect(snapped.lng).toBeCloseTo(106.8, 6);
+    expect(snapped.lat).toBeCloseTo(-6.1995, 6);
+    expect(snapped.bearing).toBeCloseTo(0, 0);
+    expect(distanceMeters({ lat: -6.1995, lng: 106.80013 }, snapped)).toBeGreaterThan(10);
+  });
+
+  it('memilih ruas terdekat setelah belokan', () => {
+    const snapped = snapToRoute({ lat: -6.19912, lng: 106.8006 }, line);
+    expect(snapped.lat).toBeCloseTo(-6.199, 6);
+    expect(snapped.bearing).toBeCloseTo(90, 0);
+  });
+
+  it('tidak menempel bila jauh dari jalur atau rute tidak ada', () => {
+    expect(snapToRoute({ lat: -6.1995, lng: 106.8008 }, line)).toBeNull(); // ~88 m
+    expect(snapToRoute({ lat: -6.2, lng: 106.8 }, null)).toBeNull();
   });
 });

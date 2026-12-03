@@ -8,7 +8,7 @@ const NavMap3D = lazy(() => import('../components/NavMap3D'));
 import { supabase } from '../lib/supabase';
 import { customerVisitStatus, nextSevenDays, buildVisitPayload, formatShortDate, isPaidThisMonth } from '../utils/visits';
 import { fetchRoadRoute } from '../utils/routing';
-import { distanceMeters, formatDistance, formatDuration, googleMapsNavUrl } from '../utils/geo';
+import { distanceMeters, formatDistance, formatDuration, googleMapsNavUrl, snapToRoute } from '../utils/geo';
 import { locationAdvice } from '../utils/location';
 import { toInputValue } from '../utils/dashboardStats';
 import { readWork, writeWork, pickNextTarget, hasArrived, workEarnings, WORK_EVENT_LABELS, ARRIVE_METERS } from '../utils/startOnWork';
@@ -228,10 +228,6 @@ const StartOnWork = ({
     if (outcome === 'bayar_langsung') navigate(`/pos?cust=${encodeURIComponent(customer.id)}`);
   };
 
-  const people = useMemo(
-    () => (position ? [{ id: 'me', lat: position.lat, lng: position.lng, accuracy: position.accuracy, title: 'Posisi Anda', self: true, map_icon: session?.profile?.allowed_paths?.map_icon }] : []),
-    [position, session?.profile?.allowed_paths?.map_icon],
-  );
   // Dimemo supaya peta tidak menggambar ulang jalur (dan animasinya tidak tersentak) tiap update GPS.
   const doneCount = work?.doneIds.length || 0;
   const stops = useMemo(
@@ -241,6 +237,15 @@ const StartOnWork = ({
   const routeLine = useMemo(
     () => roadRoute?.coordinates || (routeOrigin && target ? [[routeOrigin.lat, routeOrigin.lng], [target.lat, target.lng]] : null),
     [roadRoute, routeOrigin, target],
+  );
+  // Tampilan saja: posisi ditempel ke jalan rute (GPS sering meleset keluar jalan). Logika tiba tetap pakai GPS asli.
+  const shownPosition = useMemo(() => {
+    const snapped = roadRoute?.coordinates ? snapToRoute(position, roadRoute.coordinates) : null;
+    return snapped ? { ...position, lat: snapped.lat, lng: snapped.lng, heading: snapped.bearing } : position;
+  }, [position, roadRoute]);
+  const people = useMemo(
+    () => (shownPosition ? [{ id: 'me', lat: shownPosition.lat, lng: shownPosition.lng, accuracy: shownPosition.accuracy, title: 'Posisi Anda', self: true, map_icon: session?.profile?.allowed_paths?.map_icon }] : []),
+    [shownPosition, session?.profile?.allowed_paths?.map_icon],
   );
   const remaining = position && target ? distanceMeters(position, target) : null;
   const departedAt = target && logs.find((log) => log.event === 'berangkat' && log.customer_id === target.id && log.session_id === work.sessionId)?.created_at;
@@ -332,7 +337,7 @@ const StartOnWork = ({
           )}
           {target && position && mapMode === '3d' ? (
             <Suspense fallback={<div className="h-[60vh] min-h-[320px] rounded-2xl bg-gray-100 animate-pulse" />}>
-              <NavMap3D position={position} target={target} routeLine={routeLine} />
+              <NavMap3D position={shownPosition} target={target} routeLine={routeLine} />
             </Suspense>
           ) : (people.length > 0 || stops.length > 0) && <RouteMap stops={stops} people={people} routeLine={routeLine} animated={Boolean(target)} />}
 
