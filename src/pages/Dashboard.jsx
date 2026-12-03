@@ -72,6 +72,12 @@ const Dashboard = ({ hideHeader = false, embedded = false, visits = [], onAddVis
   // Transaksi retail yang benar-benar lunas di periode ini (dasar nominal Total Kotor)
   const lunasTrxCount = filteredTransactions.filter((t) => t.status === 'LUNAS' || t.type === 'instansi').length;
 
+  // Setoran tunai: uang tunai dari transaksi lunas periode ini yang harus disetor admin (non-tunai masuk rekening langsung).
+  const isCashMethod = (m) => { const s = (m || '').toLowerCase(); return s.includes('cash') || s.includes('tunai'); };
+  const cashTrx = filteredTransactions.filter((t) => (t.status === 'LUNAS' || t.type === 'instansi') && isCashMethod(t.payment_method || t.paymentMethod));
+  const cashDeposit = cashTrx.reduce((acc, t) => acc + Number(t.price || 0), 0);
+  const cashTrxCount = cashTrx.length;
+
   // Piutang KASBON periode ini (kekurangan bayar yang belum ditutup pelanggan) — sama periodenya
   // dengan "Total Kotor" di atas.
   const kasbon = kasbonSummary(filteredTransactions);
@@ -267,85 +273,14 @@ const Dashboard = ({ hideHeader = false, embedded = false, visits = [], onAddVis
           <p className="text-[8px] text-indigo-100/80 font-medium mt-0.5">Target: {formatRupiah(totalPotentialTarget)}</p>
         </div>
 
-        {/* Jasa Admin / Komisi Card */}
-        <div className="bg-[#0ea569] py-2 px-2.5 super-rounded text-white shadow-sm relative overflow-hidden flex flex-col justify-between">
+        {/* Setoran Tunai Card (menggantikan posisi kartu komisi; komisi kini elemen detail di bawah grid) */}
+        <div className="bg-[#0891b2] py-2.5 px-3 super-rounded text-white shadow-sm relative overflow-hidden flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1">
-            <p className="text-[8px] font-bold text-emerald-100 uppercase tracking-widest">Jasa & Komisi</p>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowCommissionHistoryModal(true)}
-                className="text-[7px] font-bold bg-white/20 hover:bg-white/30 px-1.5 py-0.5 rounded-full flex items-center gap-0.5 transition-colors"
-              >
-                <Info size={8} /> Cara hitung
-              </button>
-              {myCommissionData.history.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowCommissionHistoryModal(true)}
-                  className="text-[7px] font-bold bg-white/20 hover:bg-white/30 px-1.5 py-0.5 rounded-full flex items-center gap-0.5 transition-colors"
-                >
-                  <History size={8} /> Riwayat ({myCommissionData.history.length})
-                </button>
-              )}
-            </div>
+            <p className="text-[8px] font-bold text-cyan-100 uppercase tracking-widest">Setoran Tunai</p>
+            <span className="text-[7px] font-bold bg-white/20 px-1.5 py-0.5 rounded-full shrink-0">Tunai</span>
           </div>
-          <p className="text-[7px] text-emerald-100/90 mt-0.5">Hak komisi {commissionMonthLabel}</p>
-          <div className="flex items-baseline justify-between gap-1 mt-0.5">
-            <p className="text-sm font-extrabold leading-none shrink-0">{formatRupiah(myCommissionData.totalEarned)}</p>
-            <span className="text-[7px] text-emerald-100 font-medium min-w-0 truncate text-right">
-              {myCommissionData.earnedTrxCount} transaksi × {formatRupiah(myCommissionData.feePerTransaction)}
-              {myCommissionData.bonusTotal > 0 && ` = ${formatRupiah(myCommissionData.autoEarned)}`}
-            </span>
-          </div>
-          {myCommissionData.bonusTotal > 0 && (
-            <p className="text-[7px] text-amber-200 font-bold mt-0.5 truncate">+ Tambahan dari Superadmin {formatRupiah(myCommissionData.bonusTotal)}</p>
-          )}
-          {/* Status pencairan komisi bulan ini — dibuat menonjol agar admin langsung tahu sudah dikirim/lunas atau belum */}
-          <div className="mt-1.5 pt-1.5 border-t border-white/20" data-testid="commission-status">
-            <div
-              className={`flex items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[9px] font-black uppercase tracking-wide ${
-                {
-                  paid: 'bg-white text-emerald-700',
-                  partial: 'bg-amber-300 text-amber-950',
-                  unpaid: 'bg-orange-500 text-white',
-                  none: 'bg-white/15 text-emerald-50',
-                }[commissionStatus.key]
-              }`}
-            >
-              {commissionStatus.key === 'paid' && <CheckCircle2 size={11} />}
-              {(commissionStatus.key === 'partial' || commissionStatus.key === 'unpaid') && <Clock size={11} />}
-              {commissionStatus.key === 'none' && <Info size={11} />}
-              <span className="truncate">{commissionStatus.label}</span>
-            </div>
-            {commissionStatus.key !== 'none' && (
-              <>
-                <div className="mt-1 grid grid-cols-2 gap-1">
-                  <div className="rounded-md bg-white/15 px-1.5 py-1">
-                    <p className="text-[7px] font-bold text-emerald-100 uppercase tracking-wide">Sudah cair</p>
-                    <p className="text-[11px] font-extrabold text-white leading-tight truncate">{formatRupiah(myCommissionData.totalPaid)}</p>
-                  </div>
-                  <div className={`rounded-md px-1.5 py-1 ${myCommissionData.pendingBalance > 0 ? 'bg-amber-300/25 ring-1 ring-amber-200/60' : 'bg-white/15'}`}>
-                    <p className="text-[7px] font-bold text-emerald-100 uppercase tracking-wide">Belum cair</p>
-                    <p className={`text-[11px] font-extrabold leading-tight truncate ${myCommissionData.pendingBalance > 0 ? 'text-amber-200' : 'text-white'}`}>{formatRupiah(myCommissionData.pendingBalance)}</p>
-                  </div>
-                </div>
-                <div className="mt-1 h-1 rounded-full bg-white/20 overflow-hidden" aria-hidden="true">
-                  <div className="h-full bg-white rounded-full" style={{ width: `${commissionStatus.progress}%` }} />
-                </div>
-                {commissionStatus.lastSentAt && (
-                  <p className="text-[7px] text-emerald-100 font-semibold mt-0.5 truncate">
-                    Dikirim terakhir: {new Date(commissionStatus.lastSentAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-          {otherMonthsPending > 0 && (
-            <p className="text-[8px] text-amber-950 bg-amber-300 rounded-md px-1.5 py-0.5 font-bold mt-1 truncate">
-              Sisa bulan lain belum cair: {formatRupiah(otherMonthsPending)}
-            </p>
-          )}
+          <p className="text-sm font-extrabold leading-none mt-1 truncate">{formatRupiah(cashDeposit)}</p>
+          <p className="text-[8px] text-cyan-100/90 font-medium mt-0.5">{cashTrxCount} transaksi tunai · untuk disetor</p>
         </div>
 
         {/* Total Kotor Card */}
@@ -398,6 +333,99 @@ const Dashboard = ({ hideHeader = false, embedded = false, visits = [], onAddVis
             <p className="text-lg font-black text-orange-600 mt-1">{formatRupiah(kasbon.shortfall)}</p>
             <p className="text-[9px] text-gray-400 mt-1 italic font-medium leading-none">Kekurangan bayar pelanggan, belum ditutup</p>
           </div>
+        )}
+      </div>
+
+      {/* Jasa & Komisi — elemen panjang & detail (dipindah keluar dari grid atas) */}
+      <div className="bg-[#0ea569] mt-2 p-3.5 super-rounded text-white shadow-sm relative overflow-hidden" data-testid="commission-detail">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[10px] font-black text-emerald-100 uppercase tracking-widest">Jasa &amp; Komisi</p>
+            <p className="text-[9px] text-emerald-100/90 mt-0.5">Hak komisi {commissionMonthLabel}</p>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowCommissionHistoryModal(true)}
+              className="text-[8px] font-bold bg-white/20 hover:bg-white/30 px-2 py-1 rounded-full flex items-center gap-0.5 transition-colors"
+            >
+              <Info size={9} /> Cara hitung
+            </button>
+            {myCommissionData.history.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowCommissionHistoryModal(true)}
+                className="text-[8px] font-bold bg-white/20 hover:bg-white/30 px-2 py-1 rounded-full flex items-center gap-0.5 transition-colors"
+              >
+                <History size={9} /> Riwayat ({myCommissionData.history.length})
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-2 flex items-end justify-between gap-2">
+          <p className="text-2xl font-extrabold leading-none">{formatRupiah(myCommissionData.totalEarned)}</p>
+          <span className="text-[9px] text-emerald-100 font-medium text-right shrink-0">
+            {myCommissionData.earnedTrxCount} transaksi × {formatRupiah(myCommissionData.feePerTransaction)}
+          </span>
+        </div>
+
+        {/* Rincian komisi */}
+        <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+          <div className="rounded-lg bg-white/15 px-2 py-1.5">
+            <p className="text-[8px] font-bold text-emerald-100 uppercase tracking-wide">Komisi otomatis</p>
+            <p className="text-[13px] font-extrabold leading-tight truncate">{formatRupiah(myCommissionData.autoEarned)}</p>
+          </div>
+          <div className="rounded-lg bg-white/15 px-2 py-1.5">
+            <p className="text-[8px] font-bold text-emerald-100 uppercase tracking-wide">Tambahan superadmin</p>
+            <p className={`text-[13px] font-extrabold leading-tight truncate ${myCommissionData.bonusTotal > 0 ? 'text-amber-200' : ''}`}>{formatRupiah(myCommissionData.bonusTotal)}</p>
+          </div>
+        </div>
+
+        {/* Status pencairan komisi bulan ini */}
+        <div className="mt-2 pt-2 border-t border-white/20" data-testid="commission-status">
+          <div
+            className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[10px] font-black uppercase tracking-wide ${
+              {
+                paid: 'bg-white text-emerald-700',
+                partial: 'bg-amber-300 text-amber-950',
+                unpaid: 'bg-orange-500 text-white',
+                none: 'bg-white/15 text-emerald-50',
+              }[commissionStatus.key]
+            }`}
+          >
+            {commissionStatus.key === 'paid' && <CheckCircle2 size={12} />}
+            {(commissionStatus.key === 'partial' || commissionStatus.key === 'unpaid') && <Clock size={12} />}
+            {commissionStatus.key === 'none' && <Info size={12} />}
+            <span className="truncate">{commissionStatus.label}</span>
+          </div>
+          {commissionStatus.key !== 'none' && (
+            <>
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                <div className="rounded-lg bg-white/15 px-2 py-1.5">
+                  <p className="text-[8px] font-bold text-emerald-100 uppercase tracking-wide">Sudah cair</p>
+                  <p className="text-[13px] font-extrabold text-white leading-tight truncate">{formatRupiah(myCommissionData.totalPaid)}</p>
+                </div>
+                <div className={`rounded-lg px-2 py-1.5 ${myCommissionData.pendingBalance > 0 ? 'bg-amber-300/25 ring-1 ring-amber-200/60' : 'bg-white/15'}`}>
+                  <p className="text-[8px] font-bold text-emerald-100 uppercase tracking-wide">Belum cair</p>
+                  <p className={`text-[13px] font-extrabold leading-tight truncate ${myCommissionData.pendingBalance > 0 ? 'text-amber-200' : 'text-white'}`}>{formatRupiah(myCommissionData.pendingBalance)}</p>
+                </div>
+              </div>
+              <div className="mt-1.5 h-1.5 rounded-full bg-white/20 overflow-hidden" aria-hidden="true">
+                <div className="h-full bg-white rounded-full" style={{ width: `${commissionStatus.progress}%` }} />
+              </div>
+              {commissionStatus.lastSentAt && (
+                <p className="text-[8px] text-emerald-100 font-semibold mt-1 truncate">
+                  Dikirim terakhir: {new Date(commissionStatus.lastSentAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+        {otherMonthsPending > 0 && (
+          <p className="text-[9px] text-amber-950 bg-amber-300 rounded-md px-2 py-1 font-bold mt-1.5 truncate">
+            Sisa bulan lain belum cair: {formatRupiah(otherMonthsPending)}
+          </p>
         )}
       </div>
 
