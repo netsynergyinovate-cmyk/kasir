@@ -6,7 +6,7 @@ import {
   AlertTriangle, Printer, User, LogOut, Image, 
   Key, Eye, EyeOff, Activity, CheckCircle2, XCircle, Send,
   Zap, RefreshCw, Server, ShieldCheck, Crown, SlidersHorizontal, Users, MessageCircle,
-  Copy, Check, Webhook, ExternalLink, ZoomIn, X, ChevronDown, ChevronUp, 
+  Webhook, ExternalLink, ZoomIn, X, ChevronDown, ChevronUp, 
   ImagePlus, Loader2, FileText
 } from 'lucide-react';
 import { formatRupiah } from '../utils/format';
@@ -120,7 +120,6 @@ const Settings = ({
   const [isTestingWhatsapp, setIsTestingWhatsapp] = useState(false);
   const [whatsappTestResult, setWhatsappTestResult] = useState(null);
   const [whatsappLogs, setWhatsappLogs] = useState([]);
-  const [copiedWebhook, setCopiedWebhook] = useState(false);
 
   // Simulasi Webhook Lokal (Auto-payment test langsung dari localhost)
   const [simCustomerPhone, setSimCustomerPhone] = useState('');
@@ -130,7 +129,6 @@ const Settings = ({
   const [isSimulating, setIsSimulating] = useState(false);
   const [simResult, setSimResult] = useState(null);
 
-  const defaultWebhookUrl = typeof window !== 'undefined' ? `${window.location.origin}/api/whatsapp` : '';
   const isLocalhost = typeof window !== 'undefined' && (
     window.location.hostname === 'localhost' ||
     window.location.hostname === '127.0.0.1' ||
@@ -282,7 +280,7 @@ const Settings = ({
       });
       const result = await response.json();
       if (response.ok && result.ok) {
-        setWhatsappTestResult({ success: true, message: `Pesan tes terkirim ke ${whatsappTestNumber.trim()}.`, detail: JSON.stringify(result.body) });
+        setWhatsappTestResult({ success: true, message: `Pesan tes masuk antrean Hermes, terkirim ke ${whatsappTestNumber.trim()} dalam ±10 detik.`, detail: JSON.stringify(result.body) });
       } else {
         setWhatsappTestResult({ success: false, message: result.error || result.body?.message || result.body?.data?.error || 'Aplikasi Monitoring menolak permintaan.', detail: JSON.stringify(result.body || result) });
       }
@@ -1150,7 +1148,7 @@ const Settings = ({
                   {showWhatsappToken ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
-              <p className="text-[10px] text-gray-400 mt-1.5 ml-1">Buat key akses <strong>Baca + tulis</strong> di menu API Key aplikasi Monitoring. Key ini sama dengan di tab E-Billing. Tersimpan otomatis saat pindah kolom.</p>
+              <p className="text-[10px] text-gray-400 mt-1.5 ml-1">Buat key akses <strong>Baca + tulis</strong> dari akun ber-izin <code>billing:manage</code> di menu API Key aplikasi Monitoring. Key ini sama dengan di tab E-Billing. Tersimpan otomatis saat pindah kolom.</p>
             </div>
 
             <div className="pt-2 border-t border-gray-100">
@@ -1191,36 +1189,16 @@ const Settings = ({
               )}
             </div>
 
-            {/* Pesan masuk: NOC meneruskan webhook gateway ke KAsir */}
+            {/* Pesan masuk: ditarik dari inbox Hermes di aplikasi Monitoring */}
             <div className="pt-3 border-t border-gray-100 space-y-2">
               <label className="block text-[10px] font-bold text-gray-500 uppercase flex items-center gap-1.5">
                 <Webhook size={13} className="text-emerald-600" />
                 <span>Pesan Masuk (Auto-Payment & Auto-Konfirmasi)</span>
               </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  readOnly
-                  value={`${defaultWebhookUrl}?secret=<WHATSAPP_WEBHOOK_SECRET>`}
-                  className="flex-1 bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono text-gray-800 outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(`${defaultWebhookUrl}?secret=`);
-                    setCopiedWebhook(true);
-                    setTimeout(() => setCopiedWebhook(false), 2000);
-                  }}
-                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1 shrink-0"
-                >
-                  {copiedWebhook ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedWebhook ? 'Tersalin' : 'Salin'}</span>
-                </button>
-              </div>
               <p className="text-[10px] text-gray-500 leading-relaxed ml-1">
-                Isi URL ini (ditambah secret server KAsir) sebagai <code>WHATSAPP_FORWARD_URL</code> di server aplikasi Monitoring,
-                lalu daftarkan <code>https://&lt;noc&gt;/api/whatsapp/inbound?secret=&lt;WHATSAPP_INBOUND_SECRET&gt;</code> sebagai webhook di gateway WhatsApp (Fonnte).
-                {isLocalhost && ' Di localhost, NOC tidak bisa menjangkau KAsir tanpa tunnel (ngrok/Cloudflare).'}
+                Pesan pelanggan ke nomor WhatsApp Hermes ditarik otomatis tiap 30 detik selama aplikasi KAsir terbuka.
+                Foto bukti transfer dari nomor terdaftar langsung dicatat LUNAS. Percakapan biasa tetap dijawab bot Hermes,
+                KAsir hanya membalas konfirmasi pembayaran. Di Hermes wajib <code>NOC_KASIR=on</code>.
               </p>
 
               {/* Simulator Webhook Lokal (Auto-Payment & Auto-Konfirmasi) */}

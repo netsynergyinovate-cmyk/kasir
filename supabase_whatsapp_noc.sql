@@ -5,6 +5,7 @@
 -- - watbiz_logs -> whatsapp_logs (riwayat lama tetap ada)
 -- - company_settings.watbiz_enabled -> whatsapp_enabled
 -- - company_settings.watbiz_token dihapus (URL & key kini dari api_monitoring_url / api_monitoring_key)
+-- - company_settings.whatsapp_inbox_cursor: id terakhir inbox Hermes (NOC) yang sudah diproses
 -- ==========================================
 
 do $$
@@ -39,5 +40,6 @@ alter table whatsapp_logs disable row level security;
 
 alter table company_settings add column if not exists whatsapp_enabled boolean default false;
 alter table company_settings drop column if exists watbiz_token;
+alter table company_settings add column if not exists whatsapp_inbox_cursor bigint;
 
 notify pgrst, 'reload schema';

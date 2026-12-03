@@ -14,6 +14,8 @@ vi.mock('../../api/_lib/nocWhatsappClient.js', async (importOriginal) => ({
   ...(await importOriginal()),
   sendWaMessage: vi.fn(),
   loadWaConfig: vi.fn(),
+  fetchWaInbox: vi.fn(),
+  fetchWaInboxMedia: vi.fn(),
 }));
 
 vi.mock('../../api/_lib/paymentSync.js', () => ({
@@ -22,7 +24,7 @@ vi.mock('../../api/_lib/paymentSync.js', () => ({
 
 import { verifySuperadmin, verifyStaff } from '../../api/_lib/verifySuperadmin.js';
 import { getServiceClient } from '../../api/_lib/supabaseAdmin.js';
-import { sendWaMessage, loadWaConfig } from '../../api/_lib/nocWhatsappClient.js';
+import { sendWaMessage, loadWaConfig, fetchWaInbox, fetchWaInboxMedia } from '../../api/_lib/nocWhatsappClient.js';
 
 import { syncPayment } from '../../api/_lib/paymentSync.js';
 import handler from '../../api/whatsapp/index.js';
@@ -543,4 +545,82 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
     });
   });
 
+
+  describe('Action: poll-inbox (inbox Hermes di NOC)', () => {
+    // Mock Supabase minimal: company_settings (kursor + klaim compare-and-set), customers, log.
+    const makeAdmin = ({ cursor, claimOk = true, customers = [] }) => {
+      const claims = [];
+      const settings = { whatsapp_inbox_cursor: cursor, whatsapp_enabled: true, api_monitoring_url: 'https://noc.test', api_monitoring_key: 'noc_x' };
+      const from = (table) => {
+        if (table === 'company_settings') {
+          return {
+            select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: settings }) }) }),
+            update: (vals) => {
+              const filters = [];
+              const chain = {
+                eq: (k, v) => { filters.push([k, v]); return chain; },
+                is: (k, v) => { filters.push([k, v]); return chain; },
+                select: () => { claims.push({ vals, filters }); return Promise.resolve({ data: claimOk ? [{ id: 1 }] : [] }); },
+              };
+              return chain;
+            },
+          };
+        }
+        if (table === 'customers') {
+          return { select: () => ({ ilike: () => Promise.resolve({ data: customers }), then: (r) => r({ data: customers }) }) };
+        }
+        return { insert: vi.fn().mockResolvedValue({ error: null }), update: () => ({ eq: () => Promise.resolve({}) }) };
+      };
+      return { client: { from }, claims };
+    };
+
+    it('pertama kali hanya memasang kursor ke pesan terbaru, tanpa memproses riwayat', async () => {
+      const admin = makeAdmin({ cursor: null });
+      verifyStaff.mockResolvedValue({ adminClient: admin.client });
+      fetchWaInbox
+        .mockResolvedValueOnce({ ok: true, data: [{ id: 1 }, { id: 2 }], next: 2 })
+        .mockResolvedValueOnce({ ok: true, data: [], next: 2 });
+
+      const res = makeRes();
+      await handler({ method: 'POST', body: { action: 'poll-inbox' } }, res);
+
+      expect(res.body).toMatchObject({ ok: true, processed: 0, cursor: 2, baseline: true });
+      expect(admin.claims).toEqual([{ vals: { whatsapp_inbox_cursor: 2 }, filters: [['id', 1], ['whatsapp_inbox_cursor', null]] }]);
+      expect(sendWaMessage).not.toHaveBeenCalled();
+    });
+
+    it('memproses pesan baru tanpa membalas obrolan (bot Hermes yang menjawab)', async () => {
+      const admin = makeAdmin({ cursor: 5 });
+      verifyStaff.mockResolvedValue({ adminClient: admin.client });
+      fetchWaInbox.mockResolvedValueOnce({ ok: true, data: [{ id: 6, phone: '6289999999999', name: 'Tamu', text: 'halo', hasMedia: false }], next: 6 });
+
+      const res = makeRes();
+      await handler({ method: 'POST', body: { action: 'poll-inbox' } }, res);
+
+      expect(fetchWaInbox).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'noc_saved' }), 5, 10);
+      expect(res.body).toMatchObject({ ok: true, processed: 1, cursor: 6, results: [{ id: 6, status: 'unregistered_customer' }] });
+      expect(admin.claims[0]).toEqual({ vals: { whatsapp_inbox_cursor: 6 }, filters: [['id', 1], ['whatsapp_inbox_cursor', 5]] });
+      expect(sendWaMessage).not.toHaveBeenCalled();
+      expect(fetchWaInboxMedia).not.toHaveBeenCalled();
+    });
+
+    it('berhenti bila pesan sudah diklaim proses lain', async () => {
+      const admin = makeAdmin({ cursor: 5, claimOk: false });
+      verifyStaff.mockResolvedValue({ adminClient: admin.client });
+      fetchWaInbox.mockResolvedValueOnce({ ok: true, data: [{ id: 6, phone: '6281', text: 'x' }], next: 6 });
+
+      const res = makeRes();
+      await handler({ method: 'POST', body: { action: 'poll-inbox' } }, res);
+      expect(res.body).toMatchObject({ ok: true, processed: 0, cursor: 5 });
+    });
+
+    it('tidak menarik apa pun bila WhatsApp belum dikonfigurasi', async () => {
+      verifyStaff.mockResolvedValue({ adminClient: makeAdmin({ cursor: 5 }).client });
+      loadWaConfig.mockResolvedValueOnce({ url: '', apiKey: '', enabled: true });
+      const res = makeRes();
+      await handler({ method: 'POST', body: { action: 'poll-inbox' } }, res);
+      expect(res.body).toMatchObject({ processed: 0, skipped: 'not_configured' });
+      expect(fetchWaInbox).not.toHaveBeenCalled();
+    });
+  });
 });

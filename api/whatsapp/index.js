@@ -1,8 +1,8 @@
 import process from 'node:process';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { verifySuperadmin, verifyPermission } from '../_lib/verifySuperadmin.js';
+import { verifyStaff, verifySuperadmin, verifyPermission } from '../_lib/verifySuperadmin.js';
 import { getServiceClient } from '../_lib/supabaseAdmin.js';
-import { sendWaMessage, loadWaConfig, isWaConfigured } from '../_lib/nocWhatsappClient.js';
+import { sendWaMessage, loadWaConfig, isWaConfigured, fetchWaInbox, fetchWaInboxMedia } from '../_lib/nocWhatsappClient.js';
 import { syncPayment } from '../_lib/paymentSync.js';
 import {
   cleanPhoneNumber,
@@ -274,6 +274,459 @@ function parseWebhookPayload(rawPayload = {}) {
   };
 }
 
+// Proses satu pesan WhatsApp masuk (auto-payment & auto-konfirmasi). Dipakai webhook dan poll-inbox.
+// chatReplies=false: bot Hermes di NOC sudah melayani percakapan, jadi KAsir hanya membalas konfirmasi pembayaran.
+async function handleInbound(body, res, { chatReplies = true } = {}) {
+  let adminClient;
+  try {
+    adminClient = getServiceClient();
+  } catch (e) {
+    console.error('Inbound webhook Supabase admin error:', e.message);
+    res.status(500).json({ error: 'Database service unavailable' });
+    return;
+  }
+
+  const { senderPhone, rawSender, senderName, messageId, text, mediaUrl, isImage, isFromMe } = parseWebhookPayload(body);
+
+  // Cari data pelanggan lebih awal untuk log yang lengkap
+  let customer = null;
+  // 'phone' = nomor pengirim cocok dengan nomor terdaftar; 'name' = hanya kemiripan nama (tidak boleh auto-bayar)
+  let matchedBy = null;
+  const isLid = Boolean(rawSender && String(rawSender).includes('@lid')) || (senderPhone && senderPhone.length >= 14);
+
+  // 1. Coba cari berdasarkan nomor telepon jika bukan LID murni
+  if (senderPhone && !isLid) {
+    const lastDigits = senderPhone.slice(-8);
+    let matchedCustomers = null;
+    try {
+      const custQuery = adminClient.from('customers').select('*');
+      if (typeof custQuery.ilike === 'function') {
+        const { data } = await custQuery.ilike('phone', `%${lastDigits}%`);
+        matchedCustomers = data;
+      } else if (typeof custQuery.not === 'function') {
+        const { data } = await custQuery.not('phone', 'is', null);
+        matchedCustomers = data;
+      } else {
+        const { data } = await custQuery;
+        matchedCustomers = data;
+      }
+    } catch (e) {
+      console.warn('Error querying customers for log:', e.message);
+    }
+
+    customer = matchedCustomers?.find((c) => {
+      const cleanDb = cleanPhoneNumber(c.phone);
+      if (!cleanDb) return false;
+      return (
+        cleanDb === senderPhone ||
+        (cleanDb.length >= 8 && senderPhone.endsWith(cleanDb.slice(-8))) ||
+        (senderPhone.length >= 8 && cleanDb.endsWith(senderPhone.slice(-8)))
+      );
+    }) || null;
+    if (customer) matchedBy = 'phone';
+  }
+
+  // 2. Jika belum cocok (atau jika pengirim adalah WhatsApp LID), cari berdasarkan nama / push_name
+  if (!customer) {
+    try {
+      const query = adminClient.from('customers').select('*');
+      let allCustomers = [];
+      if (typeof query?.then === 'function') {
+        const res = await query;
+        allCustomers = res?.data || [];
+      } else if (typeof query?.ilike === 'function') {
+        const res = await query.ilike('name', '%%');
+        allCustomers = res?.data || [];
+      }
+      if (allCustomers && allCustomers.length > 0) {
+        // A. Token matching: push_name vs customer.name
+        if (senderName) {
+          const sTokens = senderName.toLowerCase().split(/[\s,.-]+/).filter((t) => t.length >= 3);
+          if (sTokens.length > 0) {
+            customer = allCustomers.find((c) => {
+              const cTokens = (c.name || '').toLowerCase().split(/[\s,.-]+/).filter((t) => t.length >= 3);
+              // Nama depan cocok persis
+              if (cTokens.length > 0 && sTokens[0] === cTokens[0]) return true;
+              // Atau token nama unik cocok
+              return sTokens.some((st) => cTokens.includes(st));
+            }) || null;
+            if (customer) matchedBy = 'name';
+          }
+        }
+
+        // B. Cek apakah ada nomor telepon di caption pesan
+        if (!customer && text) {
+          const foundPhone = text.match(/(?:08|628)[0-9]{8,12}/);
+          if (foundPhone) {
+            const cleanFound = cleanPhoneNumber(foundPhone[0]);
+            customer = allCustomers.find((c) => cleanPhoneNumber(c.phone) === cleanFound) || null;
+            if (customer) matchedBy = 'phone';
+          }
+          if (!customer) {
+            customer = allCustomers.find((c) => {
+              if (!c.name) return false;
+              const cFirst = c.name.split(' ')[0].toLowerCase();
+              return cFirst.length >= 3 && text.toLowerCase().includes(cFirst);
+            }) || null;
+            if (customer) matchedBy = 'name';
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('Error querying all customers for name match:', e.message);
+    }
+  }
+
+  // Tentukan nomor telepon tujuan balasan yang valid (prioritaskan nomor HP riil pelanggan dari DB jika pengirim adalah @lid)
+  const effectivePhone = (customer?.phone ? cleanPhoneNumber(customer.phone) : '') || (isLid ? '' : senderPhone) || senderPhone;
+  const displayName = customer ? (senderName && !customer.name.toLowerCase().includes(senderName.toLowerCase()) ? `${customer.name} (${senderName})` : customer.name) : (senderName || null);
+
+  // Foto bukti asli dari webhook (hanya jika ada file/URL foto asli yang dikirimkan pelanggan)
+  const realMediaUrl = isImage ? (mediaUrl || null) : null;
+
+  // Catat log awal seluruh pesan masuk agar selalu transparan dan terpantau detail di Pengaturan
+  let inboundLogId = null;
+  try {
+    const logInsertRes = await adminClient.from('whatsapp_logs').insert({
+      phone_number: effectivePhone || senderPhone || 'NO_PHONE',
+      message: text 
+        ? (isImage ? `[Foto Bukti Masuk] ${text}` : text) 
+        : (isImage ? '[Foto Bukti Pembayaran 📸]' : '[Pesan Masuk Tanpa Teks]'),
+      kind: isImage ? 'inbound_proof' : 'inbound',
+      status: isFromMe ? 'ignored_from_me' : (senderPhone ? 'received' : 'ignored_no_phone'),
+      sender_name: displayName,
+      response_detail: JSON.stringify({
+        phone: effectivePhone || senderPhone,
+        customerName: customer?.name || null,
+        senderName: senderName || null,
+        isImage,
+        mediaUrl: realMediaUrl,
+        whatsappMessageId: messageId || null,
+        needsPhotoAttachment: isImage && !realMediaUrl,
+        caption: text || null,
+        type: isImage ? 'image' : 'text',
+        rawSnippet: typeof body === 'object' ? JSON.stringify(body).slice(0, 1000) : String(body).slice(0, 1000)
+      }),
+    });
+    // Ambil ID baris yang baru disisipkan jika didukung
+    if (logInsertRes?.data?.[0]?.id) {
+      inboundLogId = logInsertRes.data[0].id;
+    }
+  } catch (logErr) {
+    console.warn('Gagal mencatat inbound whatsapp_logs:', logErr.message);
+  }
+
+  // Abaikan jika pesan berasal dari bot sendiri (outgoing)
+  if (isFromMe) {
+    res.status(200).json({ ok: true, message: 'Skipped: Outgoing message from bot' });
+    return;
+  }
+
+  if (!senderPhone && !effectivePhone) {
+    res.status(200).json({ ok: true, message: 'Skipped: No valid sender phone in payload' });
+    return;
+  }
+
+  // Ambil konfigurasi WhatsApp (NOC) & info perusahaan dari company_settings
+  const { data: settings } = await adminClient.from('company_settings').select('*').eq('id', 1).maybeSingle();
+  const waConfig = {
+    url: settings?.api_monitoring_url || process.env.NOC_API_URL || '',
+    apiKey: settings?.api_monitoring_key || process.env.NOC_API_KEY || '',
+  };
+  const whatsappEnabled = (settings?.whatsapp_enabled ?? true) && isWaConfigured(waConfig);
+
+  // A. Nomor belum terdaftar di database pelanggan
+  if (!customer) {
+    if (whatsappEnabled && chatReplies && effectivePhone && !isLid) {
+      const unregMsg = formatUnregisteredNumberMessage(effectivePhone, settings);
+      await sendWaMessage(waConfig, { number: effectivePhone, message: unregMsg }).catch(() => {});
+    }
+    res.status(200).json({ ok: true, status: 'unregistered_customer', phone: senderPhone });
+    return;
+  }
+
+  // =========================================================================
+  // STRICT PAYMENT VERIFICATION:
+  // Pelanggan yang hanya mengirim teks ("sudah bayar", "lunas", "transfer", "tf")
+  // TIDAK BOLEH langsung dibayarkan/diproses! Bot harus meminta FOTO BUKTI STRUK TRANSFER terlebih dahulu.
+  // Pembayaran otomatis HANYA dieksekusi bila isImage === true (mengirim foto/dokumen bukti transfer).
+  // =========================================================================
+  if (!isImage) {
+    const isClaimingPayment =
+      /\b(bayar|transfer|tf|lunas|pembayaran|tagihan|trf|terbayar)\b/i.test(text) ||
+      /\b(ini|kirim|upload)\s*(bukti|struk|nota|foto|resi)\b/i.test(text);
+
+    if (isClaimingPayment) {
+      // Balas minta kirimkan FOTO bukti pembayaran
+      let replyOk = false;
+      let replyError = null;
+      if (whatsappEnabled && chatReplies && effectivePhone) {
+        const reqMsg = formatProofPhotoRequiredMessage(customer, settings);
+        try {
+          const replyResult = await sendWaMessage(waConfig, { number: effectivePhone, message: reqMsg });
+          replyOk = replyResult.ok;
+          if (!replyResult.ok) replyError = replyResult.body?.message || JSON.stringify(replyResult.body);
+        } catch (err) {
+          replyError = err.message;
+        }
+      }
+
+      try {
+        await adminClient.from('whatsapp_logs').insert({
+          phone_number: effectivePhone,
+          message: `[Minta Foto Bukti] ${customer.name}: "${text}"`,
+          kind: 'inbound_request_proof',
+          status: replyOk ? 'success' : 'sent_failed',
+          sender_name: 'WhatsApp Bot (Auto)',
+          response_detail: JSON.stringify({ replyOk, replyError }),
+        });
+      } catch { /* gagal mencatat log tidak boleh menggagalkan webhook */ }
+
+      res.status(200).json({
+        ok: true,
+        status: 'proof_photo_required',
+        customer: customer.name,
+        message: 'Foto bukti transfer diperlukan untuk verifikasi otomatis',
+        replySent: replyOk,
+        replyError,
+      });
+      return;
+    }
+
+    // Balas panduan jika pelanggan hanya menyapa biasa
+    if (whatsappEnabled && chatReplies && effectivePhone && /\b(halo|hai|p|pagi|siang|malam|assalamualaikum|tes)\b/i.test(text)) {
+      const helpMsg = `Halo Bapak/Ibu *${customer.name}*!\n\nAda yang bisa kami bantu dari *${settings?.name || 'PT Net Synergy Inovate'}*?\n\nUntuk konfirmasi pembayaran internet bulanan, silakan langsung kirimkan *FOTO BUKTI STRUK TRANSFER* Anda di sini 📸. Sistem kami akan otomatis memverifikasi dan memperbarui status layanan internet Anda. Terima kasih! 🙏`;
+      await sendWaMessage(waConfig, { number: effectivePhone, message: helpMsg }).catch(() => {});
+    }
+
+    res.status(200).json({ ok: true, status: 'message_received_non_payment' });
+    return;
+  }
+
+  // Kecocokan hanya lewat nama (mis. pengirim @lid) tidak cukup untuk membayarkan tagihan otomatis:
+  // foto tidak diverifikasi, jadi salah orang = pelanggan lain tercatat LUNAS. Serahkan ke admin.
+  if (matchedBy !== 'phone') {
+    try {
+      await adminClient.from('whatsapp_logs').insert({
+        phone_number: effectivePhone || senderPhone || 'NO_PHONE',
+        message: `[Perlu Verifikasi Manual] Foto bukti dari "${senderName || 'tanpa nama'}" cocok nama dengan ${customer.name}`,
+        kind: 'inbound_manual_review',
+        status: 'manual_review_required',
+        sender_name: 'WhatsApp Bot (Auto)',
+        response_detail: JSON.stringify({
+          customerName: customer.name,
+          senderName: senderName || null,
+          mediaUrl: realMediaUrl,
+          whatsappMessageId: messageId || null,
+          matchedBy,
+        }),
+      });
+    } catch { /* log opsional */ }
+
+    res.status(200).json({
+      ok: true,
+      status: 'manual_review_required',
+      customer: customer.name,
+      message: 'Pengirim hanya cocok lewat nama; pembayaran tidak diproses otomatis',
+    });
+    return;
+  }
+
+  // JIKA isImage === true: PELANGGAN MENGIRIMKAN FOTO BUKTI TRANSFER!
+  // B. Mencegah duplikasi cepat (debounce 10 menit jika pelanggan baru saja diverifikasi)
+  const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  let recentTrx;
+  try {
+    const trxQuery = adminClient
+      .from('transactions')
+      .select('*')
+      .eq('customer_name', customer.name)
+      .gte('date', tenMinutesAgo)
+      .eq('status', 'LUNAS');
+
+    const resTrx = typeof trxQuery?.order === 'function'
+      ? await trxQuery.order('date', { ascending: false }).limit(1)
+      : await trxQuery;
+
+    recentTrx = resTrx?.data || [];
+  } catch {
+    recentTrx = [];
+  }
+
+  if (recentTrx && recentTrx.length > 0) {
+    const existing = recentTrx[0];
+    let replyOk = false;
+
+    if (whatsappEnabled && effectivePhone) {
+      const confirmMsg = formatAutoPaymentConfirmedMessage(customer, existing, settings);
+      try {
+        const replyResult = await sendWaMessage(waConfig, { number: effectivePhone, message: confirmMsg });
+        replyOk = replyResult.ok;
+      } catch (e) {
+        console.warn('Gagal kirim ulang balasan WA:', e.message);
+      }
+    }
+    res.status(200).json({ ok: true, status: 'already_processed_recent', transaction: existing, replySent: replyOk });
+    return;
+  }
+
+  // C. Tentukan nominal pembayaran: customer.price -> packages table -> settings
+  let trxPrice = Number(customer.price) || 0;
+  if (trxPrice <= 0 && customer.package) {
+    try {
+      const { data: matchedPkg } = await adminClient
+        .from('packages')
+        .select('price')
+        .ilike('name', `%${customer.package.trim()}%`)
+        .maybeSingle();
+      if (matchedPkg?.price) {
+        trxPrice = Number(matchedPkg.price);
+      }
+    } catch { /* lanjut ke sumber harga berikutnya */ }
+  }
+  if (trxPrice <= 0 && settings?.invoice_internet_packages) {
+    const pkgList = Array.isArray(settings.invoice_internet_packages) ? settings.invoice_internet_packages : [];
+    const found = pkgList.find((p) => p.name && customer.package && p.name.toLowerCase().includes(customer.package.toLowerCase()));
+    if (found?.price) {
+      trxPrice = Number(found.price);
+    }
+  }
+
+  // D. EKSEKUSI PEMBAYARAN OTOMATIS (AUTO-PAYMENT DI KASIR)
+  const now = new Date();
+  const localId = `INV-WA-${Date.now()}`;
+  const invoiceNumber = customer.pppoe_id
+    ? `INV-${customer.pppoe_id}-${now.getMonth() + 1}${now.getFullYear()}`
+    : `INV-${Date.now()}`;
+
+  const newTransaction = {
+    id: localId,
+    invoice_number: invoiceNumber,
+    date: now.toISOString(),
+    customer_name: customer.name,
+    package_name: customer.package || 'Internet',
+    price: trxPrice,
+    amount_paid: trxPrice,
+    status: 'LUNAS',
+    payment_method: 'Transfer WA',
+    cashier_name: 'WhatsApp Bot (Auto)',
+    type: 'retail',
+  };
+
+  // 1. Simpan transaksi lunas baru
+  const { error: trxErr } = await adminClient.from('transactions').insert([newTransaction]);
+  if (trxErr) {
+    console.error('Gagal membuat transaksi auto-payment WA:', trxErr.message);
+    res.status(500).json({ error: 'Gagal mencatat transaksi pembayaran otomatis: ' + trxErr.message });
+    return;
+  }
+
+  // 2. Perbarui status pelanggan menjadi aktif dan isi last_payment_date
+  await adminClient.from('customers').update({
+    status: 'aktif',
+    last_payment_date: now.toISOString(),
+  }).eq('id', customer.id);
+
+  // 3. Simpan tautan bukti transfer ke runsnet_proofs HANYA jika ada file foto asli riil yang dikirim
+  const proofImage = mediaUrl || null;
+
+  if (proofImage) {
+    try {
+      await adminClient.from('runsnet_proofs').insert({
+        transaction_id: newTransaction.id,
+        image: proofImage,
+        uploaded_by_name: 'WhatsApp Pelanggan',
+        created_at: now.toISOString(),
+      });
+    } catch (proofErr) {
+      console.warn('Gagal menyimpan runsnet_proofs:', proofErr.message);
+    }
+  }
+
+  // Tautkan ID transaksi ke baris log pesan masuk awal agar sinkron di Pengaturan
+  if (inboundLogId) {
+    try {
+      const updatedInboundDetail = {
+        phone: effectivePhone || senderPhone,
+        customerName: customer.name,
+        senderName: senderName || null,
+        isImage: true,
+        mediaUrl: proofImage,
+        transactionId: newTransaction.id,
+        invoice: invoiceNumber,
+        nominal: trxPrice,
+        whatsappMessageId: messageId || null,
+        needsPhotoAttachment: !proofImage,
+      };
+      await adminClient.from('whatsapp_logs').update({
+        response_detail: JSON.stringify(updatedInboundDetail)
+      }).eq('id', inboundLogId);
+    } catch (e) {
+      console.warn('Gagal update inbound log dengan transactionId:', e.message);
+    }
+  }
+
+  // 4. Sinkronisasi otomatis ke Runsnet jika terhubung
+  try {
+    await syncPayment(adminClient, newTransaction);
+  } catch (syncErr) {
+    console.warn('Runsnet sync note on WA auto-payment:', syncErr.message);
+  }
+
+  // 5. Kirim balasan WhatsApp resmi: "Terima kasih atas pembayaran Anda!"
+  let replyOk = false;
+  let replyError = null;
+  if (whatsappEnabled && effectivePhone) {
+    const confirmMsg = formatAutoPaymentConfirmedMessage(customer, newTransaction, settings);
+    try {
+      const replyResult = await sendWaMessage(waConfig, { number: effectivePhone, message: confirmMsg });
+      replyOk = replyResult.ok;
+      if (!replyResult.ok) {
+        replyError = replyResult.body?.message || JSON.stringify(replyResult.body);
+      }
+    } catch (replyErr) {
+      replyError = replyErr.message;
+      console.warn('Gagal kirim balasan WA:', replyErr.message);
+    }
+  }
+
+  // 6. Catat log transaksi sukses dengan foto bukti dan rincian lengkap
+  try {
+    await adminClient.from('whatsapp_logs').insert({
+      phone_number: effectivePhone,
+      message: `Auto-Payment Berhasil: ${customer.name} - ${newTransaction.package_name} (${formatRupiah(newTransaction.price)})`,
+      kind: 'auto_payment',
+      status: replyOk ? 'success' : 'payment_saved_wa_pending',
+      sender_name: 'WhatsApp Bot (Auto)',
+      response_detail: JSON.stringify({
+        transactionId: newTransaction.id,
+        invoice: invoiceNumber,
+        customerName: customer.name,
+        senderName: senderName || null,
+        phone: effectivePhone,
+        nominal: trxPrice,
+        mediaUrl: proofImage,
+        whatsappMessageId: messageId || null,
+        needsPhotoAttachment: !proofImage,
+        replyOk,
+        replyError,
+      }),
+    });
+  } catch (logErr) {
+    console.warn('Gagal mencatat log auto_payment:', logErr.message);
+  }
+
+  res.status(200).json({
+    ok: true,
+    status: 'auto_payment_success',
+    customer: customer.name,
+    transaction: newTransaction,
+    proofImage,
+    replySent: replyOk,
+    replyError,
+  });
+}
+
 export default async function handler(req, res) {
   // 1. GET: Webhook verification / health check
   if (req.method === 'GET') {
@@ -313,460 +766,87 @@ export default async function handler(req, res) {
       return;
     }
 
-    let adminClient;
-    try {
-      adminClient = getServiceClient();
-    } catch (e) {
-      console.error('Inbound webhook Supabase admin error:', e.message);
-      res.status(500).json({ error: 'Database service unavailable' });
-      return;
-    }
-
-    const { senderPhone, rawSender, senderName, messageId, text, mediaUrl, isImage, isFromMe } = parseWebhookPayload(body);
-
-    // Cari data pelanggan lebih awal untuk log yang lengkap
-    let customer = null;
-    // 'phone' = nomor pengirim cocok dengan nomor terdaftar; 'name' = hanya kemiripan nama (tidak boleh auto-bayar)
-    let matchedBy = null;
-    const isLid = Boolean(rawSender && String(rawSender).includes('@lid')) || (senderPhone && senderPhone.length >= 14);
-
-    // 1. Coba cari berdasarkan nomor telepon jika bukan LID murni
-    if (senderPhone && !isLid) {
-      const lastDigits = senderPhone.slice(-8);
-      let matchedCustomers = null;
-      try {
-        const custQuery = adminClient.from('customers').select('*');
-        if (typeof custQuery.ilike === 'function') {
-          const { data } = await custQuery.ilike('phone', `%${lastDigits}%`);
-          matchedCustomers = data;
-        } else if (typeof custQuery.not === 'function') {
-          const { data } = await custQuery.not('phone', 'is', null);
-          matchedCustomers = data;
-        } else {
-          const { data } = await custQuery;
-          matchedCustomers = data;
-        }
-      } catch (e) {
-        console.warn('Error querying customers for log:', e.message);
-      }
-
-      customer = matchedCustomers?.find((c) => {
-        const cleanDb = cleanPhoneNumber(c.phone);
-        if (!cleanDb) return false;
-        return (
-          cleanDb === senderPhone ||
-          (cleanDb.length >= 8 && senderPhone.endsWith(cleanDb.slice(-8))) ||
-          (senderPhone.length >= 8 && cleanDb.endsWith(senderPhone.slice(-8)))
-        );
-      }) || null;
-      if (customer) matchedBy = 'phone';
-    }
-
-    // 2. Jika belum cocok (atau jika pengirim adalah WhatsApp LID), cari berdasarkan nama / push_name
-    if (!customer) {
-      try {
-        const query = adminClient.from('customers').select('*');
-        let allCustomers = [];
-        if (typeof query?.then === 'function') {
-          const res = await query;
-          allCustomers = res?.data || [];
-        } else if (typeof query?.ilike === 'function') {
-          const res = await query.ilike('name', '%%');
-          allCustomers = res?.data || [];
-        }
-        if (allCustomers && allCustomers.length > 0) {
-          // A. Token matching: push_name vs customer.name
-          if (senderName) {
-            const sTokens = senderName.toLowerCase().split(/[\s,.-]+/).filter((t) => t.length >= 3);
-            if (sTokens.length > 0) {
-              customer = allCustomers.find((c) => {
-                const cTokens = (c.name || '').toLowerCase().split(/[\s,.-]+/).filter((t) => t.length >= 3);
-                // Nama depan cocok persis
-                if (cTokens.length > 0 && sTokens[0] === cTokens[0]) return true;
-                // Atau token nama unik cocok
-                return sTokens.some((st) => cTokens.includes(st));
-              }) || null;
-              if (customer) matchedBy = 'name';
-            }
-          }
-
-          // B. Cek apakah ada nomor telepon di caption pesan
-          if (!customer && text) {
-            const foundPhone = text.match(/(?:08|628)[0-9]{8,12}/);
-            if (foundPhone) {
-              const cleanFound = cleanPhoneNumber(foundPhone[0]);
-              customer = allCustomers.find((c) => cleanPhoneNumber(c.phone) === cleanFound) || null;
-              if (customer) matchedBy = 'phone';
-            }
-            if (!customer) {
-              customer = allCustomers.find((c) => {
-                if (!c.name) return false;
-                const cFirst = c.name.split(' ')[0].toLowerCase();
-                return cFirst.length >= 3 && text.toLowerCase().includes(cFirst);
-              }) || null;
-              if (customer) matchedBy = 'name';
-            }
-          }
-        }
-      } catch (e) {
-        console.warn('Error querying all customers for name match:', e.message);
-      }
-    }
-
-    // Tentukan nomor telepon tujuan balasan yang valid (prioritaskan nomor HP riil pelanggan dari DB jika pengirim adalah @lid)
-    const effectivePhone = (customer?.phone ? cleanPhoneNumber(customer.phone) : '') || (isLid ? '' : senderPhone) || senderPhone;
-    const displayName = customer ? (senderName && !customer.name.toLowerCase().includes(senderName.toLowerCase()) ? `${customer.name} (${senderName})` : customer.name) : (senderName || null);
-
-    // Foto bukti asli dari webhook (hanya jika ada file/URL foto asli yang dikirimkan pelanggan)
-    const realMediaUrl = isImage ? (mediaUrl || null) : null;
-
-    // Catat log awal seluruh pesan masuk agar selalu transparan dan terpantau detail di Pengaturan
-    let inboundLogId = null;
-    try {
-      const logInsertRes = await adminClient.from('whatsapp_logs').insert({
-        phone_number: effectivePhone || senderPhone || 'NO_PHONE',
-        message: text 
-          ? (isImage ? `[Foto Bukti Masuk] ${text}` : text) 
-          : (isImage ? '[Foto Bukti Pembayaran 📸]' : '[Pesan Masuk Tanpa Teks]'),
-        kind: isImage ? 'inbound_proof' : 'inbound',
-        status: isFromMe ? 'ignored_from_me' : (senderPhone ? 'received' : 'ignored_no_phone'),
-        sender_name: displayName,
-        response_detail: JSON.stringify({
-          phone: effectivePhone || senderPhone,
-          customerName: customer?.name || null,
-          senderName: senderName || null,
-          isImage,
-          mediaUrl: realMediaUrl,
-          whatsappMessageId: messageId || null,
-          needsPhotoAttachment: isImage && !realMediaUrl,
-          caption: text || null,
-          type: isImage ? 'image' : 'text',
-          rawSnippet: typeof body === 'object' ? JSON.stringify(body).slice(0, 1000) : String(body).slice(0, 1000)
-        }),
-      });
-      // Ambil ID baris yang baru disisipkan jika didukung
-      if (logInsertRes?.data?.[0]?.id) {
-        inboundLogId = logInsertRes.data[0].id;
-      }
-    } catch (logErr) {
-      console.warn('Gagal mencatat inbound whatsapp_logs:', logErr.message);
-    }
-
-    // Abaikan jika pesan berasal dari bot sendiri (outgoing)
-    if (isFromMe) {
-      res.status(200).json({ ok: true, message: 'Skipped: Outgoing message from bot' });
-      return;
-    }
-
-    if (!senderPhone && !effectivePhone) {
-      res.status(200).json({ ok: true, message: 'Skipped: No valid sender phone in payload' });
-      return;
-    }
-
-    // Ambil konfigurasi WhatsApp (NOC) & info perusahaan dari company_settings
-    const { data: settings } = await adminClient.from('company_settings').select('*').eq('id', 1).maybeSingle();
-    const waConfig = {
-      url: settings?.api_monitoring_url || process.env.NOC_API_URL || '',
-      apiKey: settings?.api_monitoring_key || process.env.NOC_API_KEY || '',
-    };
-    const whatsappEnabled = (settings?.whatsapp_enabled ?? true) && isWaConfigured(waConfig);
-
-    // A. Nomor belum terdaftar di database pelanggan
-    if (!customer) {
-      if (whatsappEnabled && effectivePhone && !isLid) {
-        const unregMsg = formatUnregisteredNumberMessage(effectivePhone, settings);
-        await sendWaMessage(waConfig, { number: effectivePhone, message: unregMsg }).catch(() => {});
-      }
-      res.status(200).json({ ok: true, status: 'unregistered_customer', phone: senderPhone });
-      return;
-    }
-
-    // =========================================================================
-    // STRICT PAYMENT VERIFICATION:
-    // Pelanggan yang hanya mengirim teks ("sudah bayar", "lunas", "transfer", "tf")
-    // TIDAK BOLEH langsung dibayarkan/diproses! Bot harus meminta FOTO BUKTI STRUK TRANSFER terlebih dahulu.
-    // Pembayaran otomatis HANYA dieksekusi bila isImage === true (mengirim foto/dokumen bukti transfer).
-    // =========================================================================
-    if (!isImage) {
-      const isClaimingPayment =
-        /\b(bayar|transfer|tf|lunas|pembayaran|tagihan|trf|terbayar)\b/i.test(text) ||
-        /\b(ini|kirim|upload)\s*(bukti|struk|nota|foto|resi)\b/i.test(text);
-
-      if (isClaimingPayment) {
-        // Balas minta kirimkan FOTO bukti pembayaran
-        let replyOk = false;
-        let replyError = null;
-        if (whatsappEnabled && effectivePhone) {
-          const reqMsg = formatProofPhotoRequiredMessage(customer, settings);
-          try {
-            const replyResult = await sendWaMessage(waConfig, { number: effectivePhone, message: reqMsg });
-            replyOk = replyResult.ok;
-            if (!replyResult.ok) replyError = replyResult.body?.message || JSON.stringify(replyResult.body);
-          } catch (err) {
-            replyError = err.message;
-          }
-        }
-
-        try {
-          await adminClient.from('whatsapp_logs').insert({
-            phone_number: effectivePhone,
-            message: `[Minta Foto Bukti] ${customer.name}: "${text}"`,
-            kind: 'inbound_request_proof',
-            status: replyOk ? 'success' : 'sent_failed',
-            sender_name: 'WhatsApp Bot (Auto)',
-            response_detail: JSON.stringify({ replyOk, replyError }),
-          });
-        } catch { /* gagal mencatat log tidak boleh menggagalkan webhook */ }
-
-        res.status(200).json({
-          ok: true,
-          status: 'proof_photo_required',
-          customer: customer.name,
-          message: 'Foto bukti transfer diperlukan untuk verifikasi otomatis',
-          replySent: replyOk,
-          replyError,
-        });
-        return;
-      }
-
-      // Balas panduan jika pelanggan hanya menyapa biasa
-      if (whatsappEnabled && effectivePhone && /\b(halo|hai|p|pagi|siang|malam|assalamualaikum|tes)\b/i.test(text)) {
-        const helpMsg = `Halo Bapak/Ibu *${customer.name}*!\n\nAda yang bisa kami bantu dari *${settings?.name || 'PT Net Synergy Inovate'}*?\n\nUntuk konfirmasi pembayaran internet bulanan, silakan langsung kirimkan *FOTO BUKTI STRUK TRANSFER* Anda di sini 📸. Sistem kami akan otomatis memverifikasi dan memperbarui status layanan internet Anda. Terima kasih! 🙏`;
-        await sendWaMessage(waConfig, { number: effectivePhone, message: helpMsg }).catch(() => {});
-      }
-
-      res.status(200).json({ ok: true, status: 'message_received_non_payment' });
-      return;
-    }
-
-    // Kecocokan hanya lewat nama (mis. pengirim @lid) tidak cukup untuk membayarkan tagihan otomatis:
-    // foto tidak diverifikasi, jadi salah orang = pelanggan lain tercatat LUNAS. Serahkan ke admin.
-    if (matchedBy !== 'phone') {
-      try {
-        await adminClient.from('whatsapp_logs').insert({
-          phone_number: effectivePhone || senderPhone || 'NO_PHONE',
-          message: `[Perlu Verifikasi Manual] Foto bukti dari "${senderName || 'tanpa nama'}" cocok nama dengan ${customer.name}`,
-          kind: 'inbound_manual_review',
-          status: 'manual_review_required',
-          sender_name: 'WhatsApp Bot (Auto)',
-          response_detail: JSON.stringify({
-            customerName: customer.name,
-            senderName: senderName || null,
-            mediaUrl: realMediaUrl,
-            whatsappMessageId: messageId || null,
-            matchedBy,
-          }),
-        });
-      } catch { /* log opsional */ }
-
-      res.status(200).json({
-        ok: true,
-        status: 'manual_review_required',
-        customer: customer.name,
-        message: 'Pengirim hanya cocok lewat nama; pembayaran tidak diproses otomatis',
-      });
-      return;
-    }
-
-    // JIKA isImage === true: PELANGGAN MENGIRIMKAN FOTO BUKTI TRANSFER!
-    // B. Mencegah duplikasi cepat (debounce 10 menit jika pelanggan baru saja diverifikasi)
-    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-    let recentTrx;
-    try {
-      const trxQuery = adminClient
-        .from('transactions')
-        .select('*')
-        .eq('customer_name', customer.name)
-        .gte('date', tenMinutesAgo)
-        .eq('status', 'LUNAS');
-
-      const resTrx = typeof trxQuery?.order === 'function'
-        ? await trxQuery.order('date', { ascending: false }).limit(1)
-        : await trxQuery;
-
-      recentTrx = resTrx?.data || [];
-    } catch {
-      recentTrx = [];
-    }
-
-    if (recentTrx && recentTrx.length > 0) {
-      const existing = recentTrx[0];
-      let replyOk = false;
-
-      if (whatsappEnabled && effectivePhone) {
-        const confirmMsg = formatAutoPaymentConfirmedMessage(customer, existing, settings);
-        try {
-          const replyResult = await sendWaMessage(waConfig, { number: effectivePhone, message: confirmMsg });
-          replyOk = replyResult.ok;
-        } catch (e) {
-          console.warn('Gagal kirim ulang balasan WA:', e.message);
-        }
-      }
-      res.status(200).json({ ok: true, status: 'already_processed_recent', transaction: existing, replySent: replyOk });
-      return;
-    }
-
-    // C. Tentukan nominal pembayaran: customer.price -> packages table -> settings
-    let trxPrice = Number(customer.price) || 0;
-    if (trxPrice <= 0 && customer.package) {
-      try {
-        const { data: matchedPkg } = await adminClient
-          .from('packages')
-          .select('price')
-          .ilike('name', `%${customer.package.trim()}%`)
-          .maybeSingle();
-        if (matchedPkg?.price) {
-          trxPrice = Number(matchedPkg.price);
-        }
-      } catch { /* lanjut ke sumber harga berikutnya */ }
-    }
-    if (trxPrice <= 0 && settings?.invoice_internet_packages) {
-      const pkgList = Array.isArray(settings.invoice_internet_packages) ? settings.invoice_internet_packages : [];
-      const found = pkgList.find((p) => p.name && customer.package && p.name.toLowerCase().includes(customer.package.toLowerCase()));
-      if (found?.price) {
-        trxPrice = Number(found.price);
-      }
-    }
-
-    // D. EKSEKUSI PEMBAYARAN OTOMATIS (AUTO-PAYMENT DI KASIR)
-    const now = new Date();
-    const localId = `INV-WA-${Date.now()}`;
-    const invoiceNumber = customer.pppoe_id
-      ? `INV-${customer.pppoe_id}-${now.getMonth() + 1}${now.getFullYear()}`
-      : `INV-${Date.now()}`;
-
-    const newTransaction = {
-      id: localId,
-      invoice_number: invoiceNumber,
-      date: now.toISOString(),
-      customer_name: customer.name,
-      package_name: customer.package || 'Internet',
-      price: trxPrice,
-      amount_paid: trxPrice,
-      status: 'LUNAS',
-      payment_method: 'Transfer WA',
-      cashier_name: 'WhatsApp Bot (Auto)',
-      type: 'retail',
-    };
-
-    // 1. Simpan transaksi lunas baru
-    const { error: trxErr } = await adminClient.from('transactions').insert([newTransaction]);
-    if (trxErr) {
-      console.error('Gagal membuat transaksi auto-payment WA:', trxErr.message);
-      res.status(500).json({ error: 'Gagal mencatat transaksi pembayaran otomatis: ' + trxErr.message });
-      return;
-    }
-
-    // 2. Perbarui status pelanggan menjadi aktif dan isi last_payment_date
-    await adminClient.from('customers').update({
-      status: 'aktif',
-      last_payment_date: now.toISOString(),
-    }).eq('id', customer.id);
-
-    // 3. Simpan tautan bukti transfer ke runsnet_proofs HANYA jika ada file foto asli riil yang dikirim
-    const proofImage = mediaUrl || null;
-
-    if (proofImage) {
-      try {
-        await adminClient.from('runsnet_proofs').insert({
-          transaction_id: newTransaction.id,
-          image: proofImage,
-          uploaded_by_name: 'WhatsApp Pelanggan',
-          created_at: now.toISOString(),
-        });
-      } catch (proofErr) {
-        console.warn('Gagal menyimpan runsnet_proofs:', proofErr.message);
-      }
-    }
-
-    // Tautkan ID transaksi ke baris log pesan masuk awal agar sinkron di Pengaturan
-    if (inboundLogId) {
-      try {
-        const updatedInboundDetail = {
-          phone: effectivePhone || senderPhone,
-          customerName: customer.name,
-          senderName: senderName || null,
-          isImage: true,
-          mediaUrl: proofImage,
-          transactionId: newTransaction.id,
-          invoice: invoiceNumber,
-          nominal: trxPrice,
-          whatsappMessageId: messageId || null,
-          needsPhotoAttachment: !proofImage,
-        };
-        await adminClient.from('whatsapp_logs').update({
-          response_detail: JSON.stringify(updatedInboundDetail)
-        }).eq('id', inboundLogId);
-      } catch (e) {
-        console.warn('Gagal update inbound log dengan transactionId:', e.message);
-      }
-    }
-
-    // 4. Sinkronisasi otomatis ke Runsnet jika terhubung
-    try {
-      await syncPayment(adminClient, newTransaction);
-    } catch (syncErr) {
-      console.warn('Runsnet sync note on WA auto-payment:', syncErr.message);
-    }
-
-    // 5. Kirim balasan WhatsApp resmi: "Terima kasih atas pembayaran Anda!"
-    let replyOk = false;
-    let replyError = null;
-    if (whatsappEnabled && effectivePhone) {
-      const confirmMsg = formatAutoPaymentConfirmedMessage(customer, newTransaction, settings);
-      try {
-        const replyResult = await sendWaMessage(waConfig, { number: effectivePhone, message: confirmMsg });
-        replyOk = replyResult.ok;
-        if (!replyResult.ok) {
-          replyError = replyResult.body?.message || JSON.stringify(replyResult.body);
-        }
-      } catch (replyErr) {
-        replyError = replyErr.message;
-        console.warn('Gagal kirim balasan WA:', replyErr.message);
-      }
-    }
-
-    // 6. Catat log transaksi sukses dengan foto bukti dan rincian lengkap
-    try {
-      await adminClient.from('whatsapp_logs').insert({
-        phone_number: effectivePhone,
-        message: `Auto-Payment Berhasil: ${customer.name} - ${newTransaction.package_name} (${formatRupiah(newTransaction.price)})`,
-        kind: 'auto_payment',
-        status: replyOk ? 'success' : 'payment_saved_wa_pending',
-        sender_name: 'WhatsApp Bot (Auto)',
-        response_detail: JSON.stringify({
-          transactionId: newTransaction.id,
-          invoice: invoiceNumber,
-          customerName: customer.name,
-          senderName: senderName || null,
-          phone: effectivePhone,
-          nominal: trxPrice,
-          mediaUrl: proofImage,
-          whatsappMessageId: messageId || null,
-          needsPhotoAttachment: !proofImage,
-          replyOk,
-          replyError,
-        }),
-      });
-    } catch (logErr) {
-      console.warn('Gagal mencatat log auto_payment:', logErr.message);
-    }
-
-    res.status(200).json({
-      ok: true,
-      status: 'auto_payment_success',
-      customer: customer.name,
-      transaction: newTransaction,
-      proofImage,
-      replySent: replyOk,
-      replyError,
-    });
+    await handleInbound(body, res);
     return;
   }
 
   // =========================================================================
   // 3. OUTBOUND ACTIONS (Dipicu dari aplikasi KAsir)
   // =========================================================================
+
+  // A0. Action: 'poll-inbox' — tarik pesan masuk dari NOC (Hermes) lalu proses seperti webhook.
+  // Dipicu berkala oleh aplikasi KAsir yang sedang terbuka. Kursor di company_settings di-klaim per pesan
+  // (compare-and-set) supaya dua browser yang memicu bersamaan tidak memproses pesan yang sama dua kali.
+  if (action === 'poll-inbox') {
+    const staff = await verifyStaff(req);
+    if (staff.error) {
+      res.status(staff.error.status).json({ error: staff.error.message });
+      return;
+    }
+    const { adminClient } = staff;
+    const waConfig = await loadWaConfig(adminClient);
+    if (!waConfig.enabled || !isWaConfigured(waConfig)) {
+      res.status(200).json({ ok: true, processed: 0, skipped: 'not_configured' });
+      return;
+    }
+
+    const { data: cursorRow } = await adminClient.from('company_settings').select('whatsapp_inbox_cursor').eq('id', 1).maybeSingle();
+    let cursor = cursorRow?.whatsapp_inbox_cursor ?? null;
+    const claim = async (from, to) => {
+      const q = adminClient.from('company_settings').update({ whatsapp_inbox_cursor: to }).eq('id', 1);
+      const { data } = await (from === null ? q.is('whatsapp_inbox_cursor', null) : q.eq('whatsapp_inbox_cursor', from)).select('id');
+      return Boolean(data?.length);
+    };
+
+    // Pertama kali: lompat ke pesan terbaru tanpa memproses riwayat lama (bisa membuat transaksi LUNAS basi).
+    if (cursor === null) {
+      let next = 0;
+      for (let i = 0; i < 50; i++) {
+        const page = await fetchWaInbox(waConfig, next, 100);
+        if (!page.ok) {
+          res.status(502).json({ error: 'Gagal membaca inbox aplikasi Monitoring.', status: page.status, body: page.body });
+          return;
+        }
+        if (!page.data.length) break;
+        next = page.next;
+      }
+      await claim(null, next);
+      res.status(200).json({ ok: true, processed: 0, cursor: next, baseline: true });
+      return;
+    }
+
+    const page = await fetchWaInbox(waConfig, cursor, 10);
+    if (!page.ok) {
+      res.status(502).json({ error: 'Gagal membaca inbox aplikasi Monitoring.', status: page.status, body: page.body });
+      return;
+    }
+
+    const results = [];
+    for (const m of page.data) {
+      if (!(await claim(cursor, m.id))) break; // sudah diambil proses lain
+      cursor = m.id;
+      const out = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(b) { this.body = b; return this; } };
+      try {
+        const mediaUrl = m.hasMedia ? await fetchWaInboxMedia(waConfig, m.id, m.mediaMime).catch(() => null) : null;
+        const isImageMedia = String(m.mediaMime || '').startsWith('image/');
+        await handleInbound({
+          phone: m.phone,
+          push_name: m.name || '',
+          message: m.text || '',
+          message_id: `noc-inbox-${m.id}`,
+          media_url: mediaUrl,
+          type: m.hasMedia ? (isImageMedia ? 'image' : 'document') : 'text',
+        }, out, { chatReplies: false });
+      } catch (err) {
+        out.statusCode = 500;
+        out.body = { error: err.message };
+      }
+      results.push({ id: m.id, status: out.body?.status || out.body?.message || out.body?.error || out.statusCode });
+    }
+
+    res.status(200).json({ ok: true, processed: results.length, cursor, results });
+    return;
+  }
 
   // A. Action: 'ping' (Uji koneksi test message, sebelumnya di ping.js)
   if (action === 'ping') {

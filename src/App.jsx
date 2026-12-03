@@ -126,6 +126,24 @@ export default function App() {
   const [savedDeviceName, setSavedDeviceName] = useState(localStorage.getItem('last_printer_name') || '');
   const [deferredPrompt, setDeferredPrompt] = useState(null);
 
+  // Tarik pesan WhatsApp masuk (inbox Hermes di aplikasi Monitoring) selama aplikasi terbuka: bukti transfer -> LUNAS otomatis.
+  const accessToken = session?.access_token;
+  const waInboxOn = Boolean(companyInfo.whatsappEnabled && companyInfo.apiMonitoringKey);
+  useEffect(() => {
+    if (!accessToken || !waInboxOn) return undefined;
+    const poll = () => {
+      if (document.hidden) return;
+      fetch('/api/whatsapp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ action: 'poll-inbox' }),
+      }).catch(() => { /* dicoba lagi di putaran berikutnya */ });
+    };
+    poll();
+    const timer = setInterval(poll, 30000);
+    return () => clearInterval(timer);
+  }, [accessToken, waInboxOn]);
+
   useEffect(() => {
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
