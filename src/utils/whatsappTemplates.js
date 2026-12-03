@@ -54,7 +54,7 @@ export function formatPaymentInvoiceMessage(trx = {}, customer = {}, companyInfo
   const compPhone = companyInfo.phone || '';
 
   const custName = trx.customerName || trx.customer_name || customer.name || 'Pelanggan';
-  const pppoe = trx.pppoeId || trx.pppoe_id || customer.pppoe_id || customer.pppoeId || '-';
+  const pppoe = trx.pppoeId || trx.pppoe_id || customer.pppoe_id || customer.pppoeId || customer.custid || customer.customer_id || '-';
   const invNumber = trx.invoiceNumber || trx.invoice_number || trx.id || '-';
   const pkgName = trx.packageName || trx.package_name || customer.package || 'Internet';
   const nominal = formatRupiah(trx.amountPaid || trx.amount_paid || trx.price || 0);

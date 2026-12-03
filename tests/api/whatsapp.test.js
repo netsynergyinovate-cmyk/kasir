@@ -584,6 +584,7 @@ describe('nocReceipt', () => {
     expect(nocReceipt({ invoiceNumber: 'INV 01#2', customerName: 'Ani', price: 150000, amountPaid: 200000, date: '2026-12-03T04:42:00Z', paymentMethod: 'Cash' }, { pppoe_id: '0123@net.id' }))
       .toEqual({ code: 'INV-01-2', custName: 'Ani', custId: '0123', amount: 150000, paidAt: '2026-12-03T04:42:00.000Z', method: 'Cash' });
     expect(nocReceipt({ id: 'trx-1', customer_name: 'Ani', price: 1, date: 'bukan tanggal' }).paidAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(nocReceipt({ invoiceNumber: 'INV-2', customerName: 'Ani', price: 1 }, { custid: '17060001852', pppoe_id: null }).custId).toBe('17060001852');
     expect(nocReceipt({ customerName: 'Ani' })).toBeUndefined();
     expect(nocReceipt({ invoiceNumber: 'INV-1' }, {})).toBeUndefined();
   });

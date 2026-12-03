@@ -19,7 +19,9 @@ export function nocReceipt(trx = {}, customer = {}) {
   const custName = String(trx.customerName || trx.customer_name || customer?.name || '').trim().slice(0, 80);
   if (!code || !custName) return undefined;
   const date = trx.date || trx.created_at;
-  const custId = String(trx.pppoeId || trx.pppoe_id || customer?.pppoe_id || '').split('@')[0].trim().slice(0, 40);
+  // custid Kasir = ID pelanggan RunsNet (pppoe_id hampir selalu kosong); NOC memakainya untuk paket/periode/jatuh tempo.
+  const custId = String(trx.pppoeId || trx.pppoe_id || customer?.custid || customer?.customer_id || customer?.pppoe_id || '')
+    .split('@')[0].trim().slice(0, 40);
   const packageName = String(trx.packageName || trx.package_name || customer?.package || '').trim().slice(0, 80);
   const method = String(trx.paymentMethod || trx.payment_method || '').trim().slice(0, 40);
   return {
