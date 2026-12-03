@@ -302,7 +302,7 @@ const Settings = ({
     setSimResult(null);
     try {
       const payload = {
-        action: 'webhook',
+        action: 'simulate-inbound',
         phone: targetPhone,
         message: simType === 'photo' 
           ? 'Halo admin, saya sudah transfer pembayaran internet bulanan. Mohon dicek ya 🙏' 
@@ -313,20 +313,26 @@ const Settings = ({
 
       const response = await fetch('/api/whatsapp', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
         body: JSON.stringify(payload),
       });
 
       const result = await response.json();
       if (response.ok && result.ok) {
-        if (result.status === 'proof_photo_required') {
+        if (result.status !== 'auto_payment_success') {
+          const skipText = {
+            ignored_not_proof: 'Pesan tanpa foto/dokumen bukti diabaikan (percakapan dijawab bot Hermes). Tidak ada pembayaran dicatat.',
+            ignored_unregistered: `Nomor ${targetPhone} bukan pelanggan terdaftar, pesan diabaikan.`,
+            already_paid_this_month: `${result.transaction?.customer_name || 'Pelanggan'} sudah LUNAS bulan ini. Tidak dibuat transaksi baru; ditandai cek manual di log.`,
+            manual_review_required: 'Pengirim hanya cocok lewat nama, pembayaran tidak diproses otomatis; ditandai cek manual di log.',
+          };
           setSimResult({
             success: true,
             status: result.status,
             isProofRequired: true,
-            message: `Verifikasi Ketat Berhasil (Pembayaran Ditolak): Pesan teks dari ${result.customer || targetPhone} tidak menyertakan foto struk. Bot WhatsApp otomatis membalas meminta kirim foto bukti transfer dan kasir TIDAK mencatat pembayaran.`,
+            message: skipText[result.status] || result.message || result.status,
             transaction: null,
-            replySent: result.replySent,
+            replySent: false,
           });
         } else {
           setSimResult({
@@ -1197,8 +1203,9 @@ const Settings = ({
               </label>
               <p className="text-[10px] text-gray-500 leading-relaxed ml-1">
                 Pesan pelanggan ke nomor WhatsApp Hermes ditarik otomatis tiap 30 detik selama aplikasi KAsir terbuka.
-                Foto bukti transfer dari nomor terdaftar langsung dicatat LUNAS. Percakapan biasa tetap dijawab bot Hermes,
-                KAsir hanya membalas konfirmasi pembayaran. Di Hermes wajib <code>NOC_KASIR=on</code>.
+                Hanya <strong>foto/PDF bukti bayar dari pelanggan terdaftar</strong> yang diproses dan dicatat LUNAS; pesan teks dan
+                nomor tak dikenal diabaikan (dijawab bot Hermes). Pelanggan yang sudah LUNAS bulan ini ditandai cek manual, bukan transaksi baru.
+                Di Hermes wajib <code>NOC_KASIR=on</code>.
               </p>
 
               {/* Simulator Webhook Lokal (Auto-Payment & Auto-Konfirmasi) */}

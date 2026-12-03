@@ -1,5 +1,4 @@
 import process from 'node:process';
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { verifyStaff, verifySuperadmin, verifyPermission } from '../_lib/verifySuperadmin.js';
 import { getServiceClient } from '../_lib/supabaseAdmin.js';
 import { sendWaMessage, loadWaConfig, isWaConfigured, fetchWaInbox, fetchWaInboxMedia } from '../_lib/nocWhatsappClient.js';
@@ -9,35 +8,10 @@ import {
   formatPaymentInvoiceMessage,
   formatDueReminderMessage,
   formatAutoPaymentConfirmedMessage,
-  formatUnregisteredNumberMessage,
-  formatProofPhotoRequiredMessage,
 } from '../../src/utils/whatsappTemplates.js';
 import { formatRupiah } from '../../src/utils/format.js';
 
 const TEST_MESSAGE = 'Tes koneksi WhatsApp (via aplikasi Monitoring) dari KAsir berhasil ✅';
-
-// Webhook inbound bisa membuat transaksi LUNAS otomatis, jadi wajib diautentikasi dengan secret bersama.
-// NOC meneruskan pesan masuk ke URL webhook ini (WHATSAPP_FORWARD_URL di server NOC) dengan query `?secret=`,
-// atau header `x-webhook-secret`.
-function checkWebhookSecret(req) {
-  const expected = process.env.WHATSAPP_WEBHOOK_SECRET || '';
-  if (!expected) {
-    return { ok: false, status: 503, error: 'WHATSAPP_WEBHOOK_SECRET belum dikonfigurasi di server.' };
-  }
-
-  let provided = req.headers?.['x-webhook-secret'] || req.query?.secret || '';
-  if (!provided && req.url) {
-    try {
-      provided = new URL(req.url, 'http://localhost').searchParams.get('secret') || '';
-    } catch { /* URL tidak valid: anggap tanpa secret */ }
-  }
-
-  const digest = (v) => createHash('sha256').update(String(v)).digest();
-  if (!timingSafeEqual(digest(provided), digest(expected))) {
-    return { ok: false, status: 401, error: 'Webhook secret tidak valid.' };
-  }
-  return { ok: true };
-}
 
 /**
  * Ekstraksi mendalam URL media/foto dari segala macam format webhook (Fonnte, Baileys, Meta, WPPConnect)
@@ -274,9 +248,9 @@ function parseWebhookPayload(rawPayload = {}) {
   };
 }
 
-// Proses satu pesan WhatsApp masuk (auto-payment & auto-konfirmasi). Dipakai webhook dan poll-inbox.
-// chatReplies=false: bot Hermes di NOC sudah melayani percakapan, jadi KAsir hanya membalas konfirmasi pembayaran.
-async function handleInbound(body, res, { chatReplies = true } = {}) {
+// Proses satu pesan WhatsApp masuk (poll-inbox & simulasi). Percakapan dilayani bot Hermes di NOC, jadi KAsir
+// hanya mengurus FOTO/DOKUMEN BUKTI BAYAR dari pelanggan terdaftar; pesan lain diabaikan tanpa log.
+async function handleInbound(body, res) {
   let adminClient;
   try {
     adminClient = getServiceClient();
@@ -287,6 +261,10 @@ async function handleInbound(body, res, { chatReplies = true } = {}) {
   }
 
   const { senderPhone, rawSender, senderName, messageId, text, mediaUrl, isImage, isFromMe } = parseWebhookPayload(body);
+  if (isFromMe || !isImage || !senderPhone) {
+    res.status(200).json({ ok: true, status: 'ignored_not_proof' });
+    return;
+  }
 
   // Cari data pelanggan lebih awal untuk log yang lengkap
   let customer = null;
@@ -384,7 +362,12 @@ async function handleInbound(body, res, { chatReplies = true } = {}) {
   // Foto bukti asli dari webhook (hanya jika ada file/URL foto asli yang dikirimkan pelanggan)
   const realMediaUrl = isImage ? (mediaUrl || null) : null;
 
-  // Catat log awal seluruh pesan masuk agar selalu transparan dan terpantau detail di Pengaturan
+  if (!customer) {
+    res.status(200).json({ ok: true, status: 'ignored_unregistered', phone: senderPhone });
+    return;
+  }
+
+  // Catat bukti bayar yang masuk agar terpantau di Pengaturan
   let inboundLogId = null;
   try {
     const logInsertRes = await adminClient.from('whatsapp_logs').insert({
@@ -416,17 +399,6 @@ async function handleInbound(body, res, { chatReplies = true } = {}) {
     console.warn('Gagal mencatat inbound whatsapp_logs:', logErr.message);
   }
 
-  // Abaikan jika pesan berasal dari bot sendiri (outgoing)
-  if (isFromMe) {
-    res.status(200).json({ ok: true, message: 'Skipped: Outgoing message from bot' });
-    return;
-  }
-
-  if (!senderPhone && !effectivePhone) {
-    res.status(200).json({ ok: true, message: 'Skipped: No valid sender phone in payload' });
-    return;
-  }
-
   // Ambil konfigurasi WhatsApp (NOC) & info perusahaan dari company_settings
   const { data: settings } = await adminClient.from('company_settings').select('*').eq('id', 1).maybeSingle();
   const waConfig = {
@@ -434,74 +406,6 @@ async function handleInbound(body, res, { chatReplies = true } = {}) {
     apiKey: settings?.api_monitoring_key || process.env.NOC_API_KEY || '',
   };
   const whatsappEnabled = (settings?.whatsapp_enabled ?? true) && isWaConfigured(waConfig);
-
-  // A. Nomor belum terdaftar di database pelanggan
-  if (!customer) {
-    if (whatsappEnabled && chatReplies && effectivePhone && !isLid) {
-      const unregMsg = formatUnregisteredNumberMessage(effectivePhone, settings);
-      await sendWaMessage(waConfig, { number: effectivePhone, message: unregMsg }).catch(() => {});
-    }
-    res.status(200).json({ ok: true, status: 'unregistered_customer', phone: senderPhone });
-    return;
-  }
-
-  // =========================================================================
-  // STRICT PAYMENT VERIFICATION:
-  // Pelanggan yang hanya mengirim teks ("sudah bayar", "lunas", "transfer", "tf")
-  // TIDAK BOLEH langsung dibayarkan/diproses! Bot harus meminta FOTO BUKTI STRUK TRANSFER terlebih dahulu.
-  // Pembayaran otomatis HANYA dieksekusi bila isImage === true (mengirim foto/dokumen bukti transfer).
-  // =========================================================================
-  if (!isImage) {
-    const isClaimingPayment =
-      /\b(bayar|transfer|tf|lunas|pembayaran|tagihan|trf|terbayar)\b/i.test(text) ||
-      /\b(ini|kirim|upload)\s*(bukti|struk|nota|foto|resi)\b/i.test(text);
-
-    if (isClaimingPayment) {
-      // Balas minta kirimkan FOTO bukti pembayaran
-      let replyOk = false;
-      let replyError = null;
-      if (whatsappEnabled && chatReplies && effectivePhone) {
-        const reqMsg = formatProofPhotoRequiredMessage(customer, settings);
-        try {
-          const replyResult = await sendWaMessage(waConfig, { number: effectivePhone, message: reqMsg });
-          replyOk = replyResult.ok;
-          if (!replyResult.ok) replyError = replyResult.body?.message || JSON.stringify(replyResult.body);
-        } catch (err) {
-          replyError = err.message;
-        }
-      }
-
-      try {
-        await adminClient.from('whatsapp_logs').insert({
-          phone_number: effectivePhone,
-          message: `[Minta Foto Bukti] ${customer.name}: "${text}"`,
-          kind: 'inbound_request_proof',
-          status: replyOk ? 'success' : 'sent_failed',
-          sender_name: 'WhatsApp Bot (Auto)',
-          response_detail: JSON.stringify({ replyOk, replyError }),
-        });
-      } catch { /* gagal mencatat log tidak boleh menggagalkan webhook */ }
-
-      res.status(200).json({
-        ok: true,
-        status: 'proof_photo_required',
-        customer: customer.name,
-        message: 'Foto bukti transfer diperlukan untuk verifikasi otomatis',
-        replySent: replyOk,
-        replyError,
-      });
-      return;
-    }
-
-    // Balas panduan jika pelanggan hanya menyapa biasa
-    if (whatsappEnabled && chatReplies && effectivePhone && /\b(halo|hai|p|pagi|siang|malam|assalamualaikum|tes)\b/i.test(text)) {
-      const helpMsg = `Halo Bapak/Ibu *${customer.name}*!\n\nAda yang bisa kami bantu dari *${settings?.name || 'PT Net Synergy Inovate'}*?\n\nUntuk konfirmasi pembayaran internet bulanan, silakan langsung kirimkan *FOTO BUKTI STRUK TRANSFER* Anda di sini 📸. Sistem kami akan otomatis memverifikasi dan memperbarui status layanan internet Anda. Terima kasih! 🙏`;
-      await sendWaMessage(waConfig, { number: effectivePhone, message: helpMsg }).catch(() => {});
-    }
-
-    res.status(200).json({ ok: true, status: 'message_received_non_payment' });
-    return;
-  }
 
   // Kecocokan hanya lewat nama (mis. pengirim @lid) tidak cukup untuk membayarkan tagihan otomatis:
   // foto tidak diverifikasi, jadi salah orang = pelanggan lain tercatat LUNAS. Serahkan ke admin.
@@ -533,40 +437,39 @@ async function handleInbound(body, res, { chatReplies = true } = {}) {
   }
 
   // JIKA isImage === true: PELANGGAN MENGIRIMKAN FOTO BUKTI TRANSFER!
-  // B. Mencegah duplikasi cepat (debounce 10 menit jika pelanggan baru saja diverifikasi)
-  const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-  let recentTrx;
+  // B. Sudah LUNAS bulan ini (WIB)? Jangan buat transaksi kedua: foto lain (mis. lampu modem ke bot Hermes)
+  // atau bayar di muka diserahkan ke admin.
+  const wibNow = new Date(Date.now() + 7 * 3600 * 1000);
+  const monthStartWib = new Date(Date.UTC(wibNow.getUTCFullYear(), wibNow.getUTCMonth(), 1) - 7 * 3600 * 1000).toISOString();
+  let paidThisMonth;
   try {
     const trxQuery = adminClient
       .from('transactions')
       .select('*')
       .eq('customer_name', customer.name)
-      .gte('date', tenMinutesAgo)
+      .gte('date', monthStartWib)
       .eq('status', 'LUNAS');
-
     const resTrx = typeof trxQuery?.order === 'function'
       ? await trxQuery.order('date', { ascending: false }).limit(1)
       : await trxQuery;
-
-    recentTrx = resTrx?.data || [];
+    paidThisMonth = resTrx?.data || [];
   } catch {
-    recentTrx = [];
+    paidThisMonth = [];
   }
 
-  if (recentTrx && recentTrx.length > 0) {
-    const existing = recentTrx[0];
-    let replyOk = false;
-
-    if (whatsappEnabled && effectivePhone) {
-      const confirmMsg = formatAutoPaymentConfirmedMessage(customer, existing, settings);
-      try {
-        const replyResult = await sendWaMessage(waConfig, { number: effectivePhone, message: confirmMsg });
-        replyOk = replyResult.ok;
-      } catch (e) {
-        console.warn('Gagal kirim ulang balasan WA:', e.message);
-      }
-    }
-    res.status(200).json({ ok: true, status: 'already_processed_recent', transaction: existing, replySent: replyOk });
+  if (paidThisMonth.length > 0) {
+    const existing = paidThisMonth[0];
+    try {
+      await adminClient.from('whatsapp_logs').insert({
+        phone_number: effectivePhone,
+        message: `[Cek Manual] ${customer.name} kirim bukti lagi, padahal sudah LUNAS bulan ini (${existing.invoice_number || existing.id})`,
+        kind: 'inbound_manual_review',
+        status: 'manual_review_required',
+        sender_name: 'WhatsApp Bot (Auto)',
+        response_detail: JSON.stringify({ customerName: customer.name, mediaUrl: realMediaUrl, existingTransactionId: existing.id, whatsappMessageId: messageId || null }),
+      });
+    } catch { /* log opsional */ }
+    res.status(200).json({ ok: true, status: 'already_paid_this_month', transaction: existing });
     return;
   }
 
@@ -754,18 +657,16 @@ export default async function handler(req, res) {
   }
 
   const action = body.action || req.query?.action;
-  const isWebhook = !action || action === 'webhook' || Boolean(req.url?.includes('webhook')) || Boolean(body.event) || Boolean(body.data);
 
   // =========================================================================
-  // 2. INBOUND WEBHOOK (Diteruskan aplikasi Monitoring/NOC saat pelanggan mengirim pesan/bukti)
+  // 2. SIMULASI PESAN MASUK (tombol uji di Pengaturan, superadmin) — jalur sama dengan poll-inbox.
   // =========================================================================
-  if (isWebhook && (!action || action === 'webhook')) {
-    const secretCheck = checkWebhookSecret(req);
-    if (!secretCheck.ok) {
-      res.status(secretCheck.status).json({ error: secretCheck.error });
+  if (action === 'simulate-inbound') {
+    const staff = await verifySuperadmin(req);
+    if (staff.error) {
+      res.status(staff.error.status).json({ error: staff.error.message });
       return;
     }
-
     await handleInbound(body, res);
     return;
   }
