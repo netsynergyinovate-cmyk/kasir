@@ -201,6 +201,7 @@ export function normalizeAdminAccess(allowedPaths) {
       commissions: Array.isArray(allowedPaths.commissions) ? allowedPaths.commissions : [],
       bonuses: Array.isArray(allowedPaths.bonuses) ? allowedPaths.bonuses : [],
       work_range: allowedPaths.work_range && typeof allowedPaths.work_range === 'object' ? allowedPaths.work_range : null,
+      no_commission: Boolean(allowedPaths.no_commission),
     };
   }
 

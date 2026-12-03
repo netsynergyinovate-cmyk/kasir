@@ -19,9 +19,9 @@ export const usesStoreAttribution = (adminName = '') => (adminName || '').toLowe
  * Transaksi yang dihitung sebagai komisi seorang admin. Satu-satunya tempat aturan atribusi ditulis,
  * dipakai dashboard admin maupun superadmin supaya angkanya selalu sama.
  */
-export function matchingCommissionTransactions(transactions = [], adminId = '', adminName = '', adminRole = 'admin') {
-  // Superadmin tidak pernah mendapatkan komisi
-  if (adminRole === 'superadmin') return [];
+export function matchingCommissionTransactions(transactions = [], adminId = '', adminName = '', adminRole = 'admin', noCommission = false) {
+  // Superadmin tidak pernah berkomisi; begitu juga admin yang komisinya dimatikan superadmin.
+  if (adminRole === 'superadmin' || noCommission) return [];
 
   const storeAttribution = usesStoreAttribution(adminName);
 
@@ -87,17 +87,18 @@ export function calculateAdminCommissions(
   commissionHistory = [],
   adminRole = 'admin',
   period = null,
-  bonuses = []
+  bonuses = [],
+  noCommission = false
 ) {
   const feePerTransaction = Number(adminFee) || 10000;
   const scopedTransactions = period
     ? transactions.filter((t) => monthKey(t.date || t.created_at) === period)
     : transactions;
-  const matchingTrx = matchingCommissionTransactions(scopedTransactions, adminId, adminName, adminRole);
+  const matchingTrx = matchingCommissionTransactions(scopedTransactions, adminId, adminName, adminRole, noCommission);
   const instansiCount = matchingTrx.filter((t) => t.type === 'instansi').length;
 
   const autoEarned = matchingTrx.length * feePerTransaction;
-  const allBonuses = adminRole === 'superadmin' ? [] : validBonuses(bonuses);
+  const allBonuses = (adminRole === 'superadmin' || noCommission) ? [] : validBonuses(bonuses);
   const periodBonuses = period ? allBonuses.filter((b) => bonusPeriodKey(b) === period) : allBonuses;
   const bonusTotal = periodBonuses.reduce((sum, b) => sum + Number(b.amount), 0);
   const totalEarned = autoEarned + bonusTotal;
@@ -138,7 +139,8 @@ export function commissionByMonth(
   adminFee = 10000,
   adminRole = 'admin',
   commissionHistory = [],
-  bonuses = []
+  bonuses = [],
+  noCommission = false
 ) {
   const fee = Number(adminFee) || 10000;
   const buckets = new Map();
@@ -147,13 +149,13 @@ export function commissionByMonth(
     return buckets.get(key);
   };
 
-  matchingCommissionTransactions(transactions, adminId, adminName, adminRole).forEach((t) => {
+  matchingCommissionTransactions(transactions, adminId, adminName, adminRole, noCommission).forEach((t) => {
     const entry = bucketFor(monthKey(t.date || t.created_at) || 'unknown');
     entry.count += 1;
     entry.auto += fee;
   });
 
-  if (adminRole !== 'superadmin') {
+  if (adminRole !== 'superadmin' && !noCommission) {
     validBonuses(bonuses).forEach((b) => { bucketFor(bonusPeriodKey(b) || 'unknown').bonus += Number(b.amount); });
   }
 
@@ -413,7 +415,8 @@ export function calculateStoreFinancialOverview(
       access.commissions || [],
       admin.role,
       period,
-      access.bonuses || []
+      access.bonuses || [],
+      access.no_commission
     );
     totalCommissionLiability += comm.totalEarned;
     totalCommissionPaid += comm.totalPaid;

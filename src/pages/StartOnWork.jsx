@@ -203,7 +203,7 @@ const StartOnWork = ({
 
   const finish = async () => {
     if (!window.confirm('Selesai kerja lapangan hari ini?')) return;
-    const earned = workEarnings({ transactions, startedAt: work.startedAt, adminId: userId, adminName, fee: adminFee });
+    const earned = workEarnings({ transactions, startedAt: work.startedAt, adminId: userId, adminName, fee: adminFee, noCommission: Boolean(session?.profile?.allowed_paths?.no_commission) });
     await logEvent('selesai', work.sessionId, null,
       `${work.doneIds.length} rumah ditangani · Pendapatan kotor ${formatRupiah(earned.gross)} · Komisi ${formatRupiah(earned.commission)}`);
     updateWork(null);

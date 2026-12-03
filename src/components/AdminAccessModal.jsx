@@ -47,6 +47,7 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
   const [workTo, setWorkTo] = useState(currentAccess.work_range?.to || '');
   const [workStart, setWorkStart] = useState(currentAccess.work_range?.start || '');
   const [workEnd, setWorkEnd] = useState(currentAccess.work_range?.end || '');
+  const [giveCommission, setGiveCommission] = useState(!currentAccess.no_commission);
   const [expandedModules, setExpandedModules] = useState(new Set());
 
   // Map icon state
@@ -150,6 +151,7 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
         map_icon: { type: iconType, color: iconColor, label: iconLabel },
         commissions: currentAccess.commissions || [],
         bonuses: currentAccess.bonuses || [],
+        no_commission: !giveCommission,
         // Tanggal terbalik (diketik manual) ditukar supaya rentangnya tetap berlaku.
         // Jam hanya berlaku bila mulai & selesai sama-sama diisi.
         work_range: workFrom || workTo || (workStart && workEnd)
@@ -246,6 +248,18 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
                         </button>
                       ))}
                     </div>
+                  </div>
+
+                  {/* Komisi: superadmin bisa matikan, admin ini jadi tanpa komisi sama sekali */}
+                  <div className={`flex items-center gap-3 p-3 rounded-2xl border ${giveCommission ? 'border-emerald-200 bg-emerald-50/60' : 'border-gray-200 bg-gray-50/60'}`}>
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${giveCommission ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-400'}`}>
+                      <Wallet size={17} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-gray-800">Komisi / Jasa</p>
+                      <p className="text-[11px] text-gray-400">{giveCommission ? 'Admin ini dapat komisi per transaksi' : 'Admin ini tidak dapat komisi sama sekali'}</p>
+                    </div>
+                    <ToggleSwitch label="Beri komisi ke admin ini" checked={giveCommission} onChange={setGiveCommission} />
                   </div>
 
                   {/* Beranda: satu-satunya halaman tanpa modul hak akses */}

@@ -98,7 +98,8 @@ const Dashboard = ({ hideHeader = false, embedded = false, visits = [], onAddVis
     userAccess.commissions || [],
     myRole,
     commissionPeriod,
-    userAccess.bonuses || []
+    userAccess.bonuses || [],
+    userAccess.no_commission
   );
   const commissionMonths = commissionByMonth(
     transactions,
@@ -107,7 +108,8 @@ const Dashboard = ({ hideHeader = false, embedded = false, visits = [], onAddVis
     commissionFee,
     myRole,
     userAccess.commissions || [],
-    userAccess.bonuses || []
+    userAccess.bonuses || [],
+    userAccess.no_commission
   );
   const commissionNotes = commissionRuleNotes(myCommissionData);
   const commissionStatus = commissionPayoutStatus(myCommissionData);
@@ -367,20 +369,12 @@ const Dashboard = ({ hideHeader = false, embedded = false, visits = [], onAddVis
           <p className="text-2xl font-extrabold leading-none">{formatRupiah(myCommissionData.totalEarned)}</p>
           <span className="text-[9px] text-emerald-100 font-medium text-right shrink-0">
             {myCommissionData.earnedTrxCount} transaksi × {formatRupiah(myCommissionData.feePerTransaction)}
+            {myCommissionData.bonusTotal > 0 && ` = ${formatRupiah(myCommissionData.autoEarned)}`}
           </span>
         </div>
-
-        {/* Rincian komisi */}
-        <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-          <div className="rounded-lg bg-white/15 px-2 py-1.5">
-            <p className="text-[8px] font-bold text-emerald-100 uppercase tracking-wide">Komisi otomatis</p>
-            <p className="text-[13px] font-extrabold leading-tight truncate">{formatRupiah(myCommissionData.autoEarned)}</p>
-          </div>
-          <div className="rounded-lg bg-white/15 px-2 py-1.5">
-            <p className="text-[8px] font-bold text-emerald-100 uppercase tracking-wide">Tambahan superadmin</p>
-            <p className={`text-[13px] font-extrabold leading-tight truncate ${myCommissionData.bonusTotal > 0 ? 'text-amber-200' : ''}`}>{formatRupiah(myCommissionData.bonusTotal)}</p>
-          </div>
-        </div>
+        {myCommissionData.bonusTotal > 0 && (
+          <p className="text-[9px] text-amber-200 font-bold mt-1">+ Tambahan dari Superadmin {formatRupiah(myCommissionData.bonusTotal)}</p>
+        )}
 
         {/* Status pencairan komisi bulan ini */}
         <div className="mt-2 pt-2 border-t border-white/20" data-testid="commission-status">

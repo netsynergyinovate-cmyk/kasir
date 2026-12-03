@@ -60,7 +60,8 @@ const AdminCommissionModal = ({ admin, transactions = [], companyInfo = {}, sess
     currentAccess.commissions || [],
     admin.role,
     targetPeriod,
-    currentAccess.bonuses || []
+    currentAccess.bonuses || [],
+    currentAccess.no_commission
   );
   const commissionData = computeFor(period);
   const currentMonth = monthKey(new Date());
@@ -70,7 +71,7 @@ const AdminCommissionModal = ({ admin, transactions = [], companyInfo = {}, sess
 
   const monthRows = commissionByMonth(
     transactions, admin.id, admin.full_name, commissionFee, admin.role,
-    currentAccess.commissions || [], currentAccess.bonuses || []
+    currentAccess.commissions || [], currentAccess.bonuses || [], currentAccess.no_commission
   );
   const otherPendingMonths = monthRows.filter((row) => row.key !== period && row.pending > 0);
 
