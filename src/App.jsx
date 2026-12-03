@@ -6,6 +6,7 @@ import { formatRupiah } from './utils/format';
 import { sendPaymentToBillingSystem, fetchCustomersFromEbilling } from './utils/billingApi';
 import { isPathAllowedForRole, hasPermission, ADMIN_DEFAULT_PATH } from './utils/permissions';
 import { readWork, isPaymentLocked, finishWorkPayment } from './utils/startOnWork';
+import PageSkeleton from './components/PageSkeleton';
 import { subscribePush } from './utils/pushSubscription';
 import { saveLastPath, getLastPath } from './utils/lastPage';
 import { loadVerifiedProfile, clearLoginRecorded, updateMyName } from './utils/authProfile';
@@ -1037,13 +1038,8 @@ export default function App() {
 
   if (!authChecked || isLoading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 text-blue-600">
-        <div className="flex space-x-2 mb-4">
-          <div className="w-4 h-4 bg-blue-600 rounded-full animate-bounce"></div>
-          <div className="w-4 h-4 bg-blue-600 rounded-full animate-bounce animation-delay-100"></div>
-          <div className="w-4 h-4 bg-blue-600 rounded-full animate-bounce animation-delay-200"></div>
-        </div>
-        <p className="font-bold animate-pulse">Memuat...</p>
+      <div className="min-h-screen bg-gray-50 max-w-md mx-auto">
+        <PageSkeleton />
       </div>
     );
   }
@@ -1139,7 +1135,7 @@ export default function App() {
         />
 
         <main className={`flex-1 overflow-y-auto relative ${isWebView ? 'lg:w-full lg:max-w-6xl lg:mx-auto' : ''}`}>
-          <Suspense fallback={<p className="text-center text-xs text-gray-400 italic py-10">Memuat...</p>}>
+          <Suspense fallback={<PageSkeleton />}>
           <Routes>
             <Route path="/" element={
               effectiveSession?.profile?.role === 'superadmin' ? (
