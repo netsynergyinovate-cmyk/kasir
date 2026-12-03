@@ -34,7 +34,7 @@ const parseLogDetail = (detail) => {
 const Settings = ({ 
   packages, onAddPackage, onDeletePackage, companyInfo, setCompanyInfo, 
   btDevice, isConnecting, connectBluetooth, disconnectBluetooth, reconnectBluetooth, savedDeviceName,
-  deferredPrompt, onInstall, onSyncEbilling, onUpdateMyName, session,
+  deferredPrompt, onInstall, onSyncNoc, onImportNoc, onUpdateMyName, session,
   customers = [], transactions = []
 }) => {
   const [newPkgName, setNewPkgName] = useState('');
@@ -106,6 +106,8 @@ const Settings = ({
   const [isTestingApi, setIsTestingApi] = useState(false);
   const [isSyncingCust, setIsSyncingCust] = useState(false);
   const [syncCustResult, setSyncCustResult] = useState(null);
+  const [pickedNoc, setPickedNoc] = useState([]);
+  const [isImportingNoc, setIsImportingNoc] = useState(false);
   const [testApiResult, setTestApiResult] = useState(null);
   const [ebillingLogs, setEbillingLogs] = useState([]);
   const [livePingStatus, setLivePingStatus] = useState(null);
@@ -988,13 +990,14 @@ const Settings = ({
                 )}
               </button>
 
-              {onSyncEbilling && (
+              {onSyncNoc && (
                 <button 
                   type="button"
                   onClick={async () => {
                     setIsSyncingCust(true);
                     setSyncCustResult(null);
-                    const res = await onSyncEbilling();
+                    setPickedNoc([]);
+                    const res = await onSyncNoc();
                     setSyncCustResult(res);
                     setIsSyncingCust(false);
                   }} 
@@ -1002,8 +1005,13 @@ const Settings = ({
                   className="w-full py-3 px-4 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 border border-indigo-100"
                 >
                   <RefreshCw size={16} className={isSyncingCust ? "animate-spin text-indigo-600" : "text-indigo-600"} />
-                  {isSyncingCust ? 'Sedang Menarik Pelanggan E-Billing...' : 'Tarik Data Pelanggan dari E-Billing'}
+                  {isSyncingCust ? 'Sedang Sinkron dengan NOC...' : 'Sinkron NOC Sekarang'}
                 </button>
+              )}
+              {onSyncNoc && (
+                <p className="text-[10px] text-gray-400 -mt-1">
+                  Otomatis tiap 5 menit selama aplikasi terbuka. Titik, alamat, ODP, status online & isolir diambil dari NOC; semua pelanggan Kasir dikirim ke menu "Pelanggan dari Kasir" di NOC.
+                </p>
               )}
 
               {syncCustResult && (
@@ -1011,6 +1019,53 @@ const Settings = ({
                   <div className="flex items-center gap-2 font-bold">
                     {syncCustResult.success ? <CheckCircle2 size={16} className="shrink-0 text-emerald-600" /> : <XCircle size={16} className="shrink-0 text-red-600" />}
                     <span>{syncCustResult.message}</span>
+                  </div>
+                </div>
+              )}
+
+              {syncCustResult?.missing?.length > 0 && (
+                <div className="p-3 rounded-xl border border-gray-200 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-gray-700">Pelanggan NOC belum ada di Kasir ({syncCustResult.missing.length})</span>
+                    {onImportNoc && (
+                      <button
+                        type="button"
+                        disabled={!pickedNoc.length || isImportingNoc}
+                        onClick={async () => {
+                          setIsImportingNoc(true);
+                          const res = await onImportNoc(pickedNoc);
+                          setIsImportingNoc(false);
+                          if (res.success) {
+                            setSyncCustResult((prev) => ({ ...prev, missing: prev.missing.filter((m) => !pickedNoc.includes(m.id)) }));
+                            setPickedNoc([]);
+                          }
+                        }}
+                        className="px-3 py-1.5 bg-indigo-600 text-white text-[11px] font-bold rounded-lg disabled:opacity-40"
+                      >
+                        {isImportingNoc ? 'Mengimpor...' : `Impor ${pickedNoc.length || ''} ke Kasir`}
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-64 overflow-y-auto divide-y divide-gray-100">
+                    {syncCustResult.missing.map((m) => (
+                      <label key={m.id} className="flex items-start gap-2 py-1.5 text-[11px] cursor-pointer">
+                        {onImportNoc && (
+                          <input
+                            type="checkbox"
+                            className="mt-0.5"
+                            checked={pickedNoc.includes(m.id)}
+                            onChange={(e) => setPickedNoc((prev) => (e.target.checked ? [...prev, m.id] : prev.filter((id) => id !== m.id)))}
+                          />
+                        )}
+                        <span className="flex-1 min-w-0">
+                          <span className="font-bold text-gray-800">{m.name}</span>
+                          <span className="font-mono text-gray-500"> · {m.pppoeUsername || 'tanpa PPPoE'}</span>
+                          <span className="block text-gray-400 truncate">
+                            {[m.odpName && `ODP ${m.odpName}`, m.isOnline ? 'Online' : 'Offline', m.billingStatus === 'isolir' && 'Isolir', !m.hasPoint && 'belum ada titik', m.address].filter(Boolean).join(' · ')}
+                          </span>
+                        </span>
+                      </label>
+                    ))}
                   </div>
                 </div>
               )}

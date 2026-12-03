@@ -43,6 +43,25 @@ function getInitials(name = '') {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+// Status dari aplikasi Monitoring (NOC), diisi sinkron NOC; kosong bila pelanggan belum tersambung ke NOC.
+function NocBadge({ cust }) {
+  if (!cust.noc_customer_id) return null;
+  return (
+    <>
+      <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold border ${
+        cust.noc_online ? 'bg-green-50 text-green-700 border-green-100' : 'bg-gray-100 text-gray-500 border-gray-200'
+      }`} title={cust.odp_name ? `ODP ${cust.odp_name}` : 'Status router dari NOC'}>
+        {cust.noc_online ? 'Online' : 'Offline'}
+      </span>
+      {cust.noc_isolir && (
+        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold border bg-red-50 text-red-700 border-red-100">
+          Isolir NOC
+        </span>
+      )}
+    </>
+  );
+}
+
 const Pelanggan = ({
   webView = false,
   customers = [],
@@ -57,7 +76,7 @@ const Pelanggan = ({
   setShowAddCustomer,
   onDeleteCustomer,
   onUpdateCustomer,
-  onSyncEbilling
+  onSyncNoc
 }) => {
   const navigate = useNavigate();
   const can = (perm) => hasPermission(role, perm, session?.profile?.allowed_paths);
@@ -295,9 +314,9 @@ const Pelanggan = ({
   };
 
   const handleSync = async () => {
-    if (onSyncEbilling) {
+    if (onSyncNoc) {
       setIsSyncing(true);
-      await onSyncEbilling();
+      await onSyncNoc();
       setIsSyncing(false);
       setShowActionDropdown(false);
     }
@@ -448,6 +467,7 @@ const Pelanggan = ({
                       {paidMonth ? <CheckCircle2 size={11} /> : <Clock size={11} />}
                       {paidMonth ? 'Lunas Bulan Ini' : 'Belum Bayar'}
                     </span>
+                    <NocBadge cust={cust} />
                     {visitStatus && (
                       <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${TONE_BADGE_CLASSES[visitStatus.tone]}`}>
                         {visitStatus.label}
@@ -571,7 +591,7 @@ const Pelanggan = ({
 
         <div className="flex items-center gap-1.5">
           {/* Action Dropdown Button (Runsnet & E-Billing) */}
-          {(can('runsnet.sync_customers') || can('customers.export') || onSyncEbilling) && (
+          {(can('runsnet.sync_customers') || can('customers.export') || onSyncNoc) && (
             <div className="relative" ref={actionDropdownRef}>
               <button
                 type="button"
@@ -608,14 +628,14 @@ const Pelanggan = ({
                     </button>
                   )}
 
-                  {onSyncEbilling && (
+                  {onSyncNoc && (
                     <button
                       onClick={handleSync}
                       disabled={isSyncing}
                       className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-bold text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 transition-colors disabled:opacity-50"
                     >
                       <RefreshCw size={13} className={isSyncing ? "animate-spin text-emerald-600" : "text-emerald-600"} />
-                      <span>{isSyncing ? 'Menyinkronkan...' : 'Sinkron E-Billing'}</span>
+                      <span>{isSyncing ? 'Menyinkronkan...' : 'Sinkron NOC'}</span>
                     </button>
                   )}
                 </div>
@@ -1070,6 +1090,7 @@ const Pelanggan = ({
                         {paidMonth ? <CheckCircle2 size={8} /> : <Clock size={8} />}
                         {paidMonth ? 'Lunas Bulan Ini' : 'Belum Bayar'}
                       </span>
+                      <NocBadge cust={cust} />
                     </div>
 
                     {/* Customer Information Lines */}
@@ -1276,6 +1297,7 @@ const Pelanggan = ({
                             {paidMonth ? <CheckCircle2 size={9} /> : <Clock size={9} />}
                             <span>{paidMonth ? 'Lunas Bulan Ini' : 'Belum Bayar'}</span>
                           </span>
+                          <NocBadge cust={cust} />
                           {visitStatus && (
                             <span className={`text-[8px] font-extrabold px-1.5 py-0.5 rounded-full ${TONE_BADGE_CLASSES[visitStatus.tone]}`}>
                               {visitStatus.label}
