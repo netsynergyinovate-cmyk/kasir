@@ -3,7 +3,7 @@ import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { Menu, Building2, Search, LogOut, Lock } from 'lucide-react';
 import { supabase, testConnection } from './lib/supabase';
 import { formatRupiah } from './utils/format';
-import { sendPaymentToBillingSystem, fetchCustomersFromEbilling } from './utils/billingApi';
+import { sendPaymentToBillingSystem } from './utils/billingApi';
 import { isPathAllowedForRole, hasPermission, ADMIN_DEFAULT_PATH } from './utils/permissions';
 import { readWork, isPaymentLocked, finishWorkPayment } from './utils/startOnWork';
 import { subscribePush } from './utils/pushSubscription';
@@ -143,6 +143,23 @@ export default function App() {
     const timer = setInterval(poll, 30000);
     return () => clearInterval(timer);
   }, [accessToken, waInboxOn]);
+
+  // Sinkron pelanggan dengan NOC tiap 5 menit selama aplikasi terbuka (tombol manual di Pengaturan/Pelanggan).
+  const nocOn = Boolean(companyInfo.apiMonitoringUrl && companyInfo.apiMonitoringKey);
+  useEffect(() => {
+    if (!accessToken || !nocOn) return undefined;
+    const run = () => {
+      if (document.hidden) return;
+      fetch('/api/whatsapp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ action: 'noc-sync' }),
+      }).catch(() => { /* dicoba lagi di putaran berikutnya */ });
+    };
+    run();
+    const timer = setInterval(run, 5 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [accessToken, nocOn]);
 
   useEffect(() => {
     window.addEventListener('beforeinstallprompt', (e) => {
@@ -870,59 +887,31 @@ export default function App() {
     }
   };
 
-  const handleSyncCustomersFromEbilling = async () => {
+  // Sinkron dua arah dengan NOC (api/_lib/nocSync.js): data NOC masuk lewat realtime customers, hasilnya untuk tombol/daftar impor.
+  const callNoc = async (payload) => {
     try {
-      const result = await fetchCustomersFromEbilling(companyInfo.apiMonitoringUrl, companyInfo.apiMonitoringKey);
-      if (!result.success || !result.customers || result.customers.length === 0) {
-        alert(result.message || 'Gagal menyinkronkan data dari E-Billing.');
-        return result;
-      }
-
-      // Upsert ke Supabase & update local state
-      const newOrUpdated = [...result.customers];
-      
-      try {
-        const payloadSupabase = newOrUpdated.map(c => ({
-          id: c.id,
-          custid: c.custid || c.customer_id || null,
-          customer_id: c.customer_id || c.custid || null,
-          pppoe_id: c.pppoe_id,
-          name: c.name,
-          nickname: c.nickname,
-          address: c.address,
-          package: c.package,
-          phone: c.phone || null,
-          ip_address: c.ip_address || null,
-          mac_address: c.mac_address || null,
-          serial_number: c.serial_number || null,
-          router_name: c.router_name || null,
-          price: c.price || null,
-          source: c.source || 'E-Billing',
-          last_synced: c.last_synced || new Date().toISOString(),
-          last_payment_date: c.last_payment_date || null,
-          status: c.status,
-          due_date: c.due_date
-        }));
-        await supabase.from('customers').upsert(payloadSupabase, { onConflict: 'id' });
-      } catch (dbErr) {
-        console.warn('Upsert customer Supabase note:', dbErr);
-      }
-
-      // Merge local customers state with synced data
-      setCustomers(prev => {
-        const map = new Map();
-        prev.forEach(item => map.set(item.id, item));
-        newOrUpdated.forEach(item => map.set(item.id, { ...map.get(item.id), ...item }));
-        return Array.from(map.values());
+      const response = await fetch('/api/whatsapp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify(payload),
       });
-
-      showNotification('Sinkronisasi E-Billing', result.message);
-      return result;
+      const result = await response.json().catch(() => ({}));
+      return { ...result, success: response.ok && result.success !== false, message: result.message || result.error || `HTTP ${response.status}` };
     } catch (err) {
-      console.error('Error syncing customers from E-Billing:', err);
-      alert('Terjadi kesalahan saat menarik data dari E-Billing.');
-      return { success: false, message: err.message };
+      return { success: false, message: `Gagal menghubungi server: ${err.message}` };
     }
+  };
+
+  const handleSyncNoc = async () => {
+    const result = await callNoc({ action: 'noc-sync' });
+    showNotification('Sinkron NOC', result.message);
+    return result;
+  };
+
+  const handleImportNoc = async (ids) => {
+    const result = await callNoc({ action: 'noc-import', ids });
+    showNotification('Impor dari NOC', result.message);
+    return result;
   };
 
   const handleUpdateSettings = async (newSettings) => {
@@ -1200,7 +1189,7 @@ export default function App() {
                 setShowAddCustomer={setShowAddCustomer}
                 onDeleteCustomer={handleDeleteCustomerDB}
                 onUpdateCustomer={handleUpdateCustomerDB}
-                onSyncEbilling={handleSyncCustomersFromEbilling}
+                onSyncNoc={handleSyncNoc}
               />
             } />
             <Route path="/rute" element={
@@ -1248,7 +1237,8 @@ export default function App() {
                 savedDeviceName={savedDeviceName}
                 deferredPrompt={deferredPrompt}
                 onInstall={installApp}
-                onSyncEbilling={handleSyncCustomersFromEbilling}
+                onSyncNoc={handleSyncNoc}
+                onImportNoc={can('customers.create') ? handleImportNoc : undefined}
                 onUpdateMyName={handleUpdateMyName}
                 transactions={transactions}
                 />

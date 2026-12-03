@@ -3,6 +3,7 @@ import { verifyStaff, verifySuperadmin, verifyPermission } from '../_lib/verifyS
 import { getServiceClient } from '../_lib/supabaseAdmin.js';
 import { sendWaMessage, loadWaConfig, isWaConfigured, fetchWaInbox, fetchWaInboxMedia } from '../_lib/nocWhatsappClient.js';
 import { syncPayment } from '../_lib/paymentSync.js';
+import { handleNocAction } from '../_lib/nocSync.js';
 import {
   cleanPhoneNumber,
   formatPaymentInvoiceMessage,
@@ -689,6 +690,11 @@ export default async function handler(req, res) {
   }
 
   const action = body.action || req.query?.action;
+
+  if (action === 'noc-sync' || action === 'noc-import') {
+    await handleNocAction(req, res, action, body);
+    return;
+  }
 
   // =========================================================================
   // 2. SIMULASI PESAN MASUK (tombol uji di Pengaturan, superadmin) — jalur sama dengan poll-inbox.
