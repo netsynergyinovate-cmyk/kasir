@@ -162,7 +162,15 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
       expect(sendWaMessage).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'noc_saved' }), {
         number: '6281234567890',
         message: expect.stringContaining('*BUKTI PEMBAYARAN RESMI*'),
-        invoice: { custId: 'budi_pppoe', expect: 'paid' }
+        receipt: {
+          code: 'INV/2026/001',
+          custName: 'Budi Santoso',
+          custId: 'budi_pppoe',
+          packageName: 'NET HOME 20 Mbps',
+          amount: 200000,
+          paidAt: '2026-09-23T10:00:00.000Z',
+          method: 'Cash'
+        }
       });
       expect(mockInsert).toHaveBeenCalled();
     });
@@ -355,7 +363,6 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
 
       getServiceClient.mockReturnValue(mockAdminClient);
       sendWaMessage.mockResolvedValue({ ok: true, status: 200, body: {} });
-      syncPayment.mockResolvedValue({ status: 'success', runsnet_ref: 'INV-2612-0007' });
 
       const res = makeRes();
       await handler({
@@ -397,7 +404,7 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
       expect(sendWaMessage).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'token-bot' }), {
         number: '6281234567890',
         message: expect.stringMatching(/PEMBAYARAN OTOMATIS DIVERIFIKASI/i),
-        invoice: { code: 'INV-2612-0007', expect: 'paid' }
+        receipt: expect.objectContaining({ custName: 'Ahmad Fauzi', amount: 200000, method: 'Transfer WA' })
       });
     });
 
@@ -571,12 +578,13 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
   });
 });
 
-describe('nocPaidInvoice', () => {
-  it('kode RunsNet menang, lalu pppoe_id tanpa @domain, kosong = tanpa gambar', async () => {
-    const { nocPaidInvoice } = await import('../../api/whatsapp/index.js');
-    expect(nocPaidInvoice({ pppoe_id: 'x@net' }, 'INV-1')).toEqual({ code: 'INV-1', expect: 'paid' });
-    expect(nocPaidInvoice({ pppoe_id: ' 0123@net.id ' }, null)).toEqual({ custId: '0123', expect: 'paid' });
-    expect(nocPaidInvoice({ pppoe_id: '' }, null)).toBeUndefined();
-    expect(nocPaidInvoice(null)).toBeUndefined();
+describe('nocReceipt', () => {
+  it('struk dirapikan ke aturan NOC: harga tagihan, pppoe tanpa @domain, kode aman, tanggal ISO', async () => {
+    const { nocReceipt } = await import('../../api/whatsapp/index.js');
+    expect(nocReceipt({ invoiceNumber: 'INV 01#2', customerName: 'Ani', price: 150000, amountPaid: 200000, date: '2026-12-03T04:42:00Z', paymentMethod: 'Cash' }, { pppoe_id: '0123@net.id' }))
+      .toEqual({ code: 'INV-01-2', custName: 'Ani', custId: '0123', amount: 150000, paidAt: '2026-12-03T04:42:00.000Z', method: 'Cash' });
+    expect(nocReceipt({ id: 'trx-1', customer_name: 'Ani', price: 1, date: 'bukan tanggal' }).paidAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(nocReceipt({ customerName: 'Ani' })).toBeUndefined();
+    expect(nocReceipt({ invoiceNumber: 'INV-1' }, {})).toBeUndefined();
   });
 });
