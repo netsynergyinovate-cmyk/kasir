@@ -23,7 +23,7 @@ const STYLE = {
 };
 const PITCH = 60;
 const ZOOM = 18;
-const GLIDE_MS = 900;
+const GLIDE_MS = 400;
 const MIN_MOVE_FOR_HEADING = 5; // meter; di bawah ini arah dari selisih posisi hanya getaran GPS
 
 const lngLat = (p) => [p.lng, p.lat];
