@@ -46,14 +46,14 @@ async function readBody(response) {
 }
 
 // Antre pesan teks ke satu nomor. ok = diterima antrean NOC (202); Hermes mengirimnya ±10 detik kemudian.
-// `invoice` {code|custId, expect}: NOC ikut mengirim gambar invoice-nya (merah/hijau) sebagai pesan kedua bila status
-// RunsNet cocok; body.data.image = id pesan gambar atau alasan dilewati (teks tetap terkirim).
-export async function sendWaMessage(config, { number, message, invoice }) {
+// `receipt` (lihat nocReceipt) tanpa message: NOC menyusun teks format Kasir + gambar bukti lunas, satu pesan;
+// body.data.image = id pesan bergambar, atau alasan bila gambar tidak dilampirkan (teks tetap terkirim).
+export async function sendWaMessage(config, { number, message, receipt }) {
   if (!isWaConfigured(config)) return NOT_CONFIGURED;
   const response = await nocFetch(config, '/api/v1/wa/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ to: number, text: message, ...(invoice ? { invoice } : {}) }),
+    body: JSON.stringify({ to: number, ...(message ? { text: message } : {}), ...(receipt ? { receipt } : {}) }),
   });
   const body = await readBody(response);
   return { ok: response.status === 202 && Boolean(body?.data?.id), status: response.status, body };

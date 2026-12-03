@@ -48,11 +48,11 @@ const ReceiptThermal = ({ transaction, customer, companyInfo, session, onClose, 
   const busy = isPrinting || isSavingImage || isCommitting || isSendingWa;
 
   // Menyimpan transaksi ke database kalau masih draf. true = sudah tersimpan (baru atau sebelumnya).
-  const ensureSaved = async () => {
+  const ensureSaved = async (opts) => {
     if (committed) return true;
     setIsCommitting(true);
     try {
-      const ok = await onCommit();
+      const ok = await onCommit(opts);
       if (ok) {
         setCommitted(true);
         setToast({ title: 'Transaksi berhasil tersimpan', sub: `Invoice ${getInvoiceNumber(transaction)}` });
@@ -95,7 +95,8 @@ const ReceiptThermal = ({ transaction, customer, companyInfo, session, onClose, 
   };
 
   const handleSendWhatsAppInvoice = async () => {
-    if (!(await ensureSaved())) return;
+    // Tombol ini sendiri yang mengirim: simpan tanpa kirim otomatis, kalau tidak pelanggan menerima invoice dua kali.
+    if (!(await ensureSaved({ skipWa: true }))) return;
     const phone = customer?.phone || transaction?.customerPhone || transaction?.phone;
     if (!phone) {
       alert('Pelanggan tidak memiliki nomor WhatsApp yang terdaftar.');

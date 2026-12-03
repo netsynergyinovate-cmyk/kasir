@@ -642,7 +642,8 @@ export default function App() {
       });
   };
 
-  const commitTransaction = async (newTrx) => {
+  // skipWa: pemanggil mengirim invoice WA sendiri (tombol Kirim WA di struk draf).
+  const commitTransaction = async (newTrx, { skipWa = false } = {}) => {
     try {
       console.log('Menyimpan Transaksi Retail...');
       
@@ -698,7 +699,7 @@ export default function App() {
       sendPaymentToBillingSystem(newTrx, companyInfo);
 
       // Automasi pengiriman Invoice WhatsApp ke Pelanggan via aplikasi Monitoring (NOC)
-      if (companyInfo.whatsappEnabled && companyInfo.apiMonitoringKey && can('whatsapp.invoice')) {
+      if (!skipWa && companyInfo.whatsappEnabled && companyInfo.apiMonitoringKey && can('whatsapp.invoice')) {
         const targetCust = customers.find(c => 
           (custId && (c.id === custId || c.custid === custId)) || 
           (c.name && newTrx.customerName && c.name.trim().toLowerCase() === newTrx.customerName.trim().toLowerCase())
@@ -1315,8 +1316,8 @@ export default function App() {
         )}
         session={session}
         isDraft={Boolean(receiptToView) && receiptToView.id === draftReceiptId}
-        onCommit={async () => {
-          const ok = await commitTransaction(receiptToView);
+        onCommit={async (opts) => {
+          const ok = await commitTransaction(receiptToView, opts);
           setDraftReceiptId(null);
           // Start On Work: pembayaran di rumah pelanggan selesai -> kembali otomatis ke penunjuk arah.
           if (ok && finishWorkPayment(session?.user?.id, receiptToView.customerName)) navigate('/start-on-work');
