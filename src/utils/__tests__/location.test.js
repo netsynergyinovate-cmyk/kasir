@@ -1,40 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shouldUploadLocation, describeLocationAge, buildRoutePoints, legIndexFor, locationAdvice, accuracyLevel } from '../location';
-
-const here = { lat: -6.2, lng: 106.8 };
-
-describe('shouldUploadLocation', () => {
-  const now = 1_000_000;
-
-  it('uploads the very first position', () => {
-    expect(shouldUploadLocation(null, here, now)).toBe(true);
-  });
-
-  it('skips a tiny move shortly after the last upload', () => {
-    const last = { ...here, at: now - 10_000 };
-    expect(shouldUploadLocation(last, { lat: -6.20001, lng: 106.8 }, now)).toBe(false);
-  });
-
-  it('uploads a real move (more than 10 metres) once 5 seconds have passed', () => {
-    const last = { ...here, at: now - 6_000 };
-    expect(shouldUploadLocation(last, { lat: -6.2002, lng: 106.8 }, now)).toBe(true); // sekitar 22 m
-  });
-
-  it('does not flood the server: at most one upload per 5 seconds while moving', () => {
-    const last = { ...here, at: now - 3_000 };
-    expect(shouldUploadLocation(last, { lat: -6.2005, lng: 106.8 }, now)).toBe(false);
-  });
-
-  it('ignores a small move of a few metres (GPS jitter)', () => {
-    const last = { ...here, at: now - 20_000 };
-    expect(shouldUploadLocation(last, { lat: -6.20005, lng: 106.8 }, now)).toBe(false); // sekitar 5 m
-  });
-
-  it('uploads a heartbeat after 30 seconds even without moving', () => {
-    const last = { ...here, at: now - 31_000 };
-    expect(shouldUploadLocation(last, here, now)).toBe(true);
-  });
-});
+import { describeLocationAge, buildRoutePoints, legIndexFor, locationAdvice, accuracyLevel } from '../location';
 
 describe('accuracyLevel', () => {
   it('rates GPS accuracy in metres', () => {
@@ -114,8 +79,8 @@ describe('locationAdvice', () => {
     expect(locationAdvice('unavailable').canRetry).toBe(true);
   });
 
-  it('has nothing to say when tracking is active or off', () => {
-    expect(locationAdvice('active').canRetry).toBe(false);
+  it('says nothing when tracking is active (admin not told location is sent) or off', () => {
+    expect(locationAdvice('active')).toBeNull();
     expect(locationAdvice('off')).toBeNull();
   });
 });

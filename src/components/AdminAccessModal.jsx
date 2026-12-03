@@ -47,9 +47,11 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
   const [workTo, setWorkTo] = useState(currentAccess.work_range?.to || '');
   const [workStart, setWorkStart] = useState(currentAccess.work_range?.start || '');
   const [workEnd, setWorkEnd] = useState(currentAccess.work_range?.end || '');
+  const [giveCommission, setGiveCommission] = useState(!currentAccess.no_commission);
   const [expandedModules, setExpandedModules] = useState(new Set());
 
   // Map icon state
+  const [hideLocation, setHideLocation] = useState(currentAccess.hide_location);
   const [iconType, setIconType] = useState(currentAccess.map_icon?.type || 'motor');
   const [iconColor, setIconColor] = useState(currentAccess.map_icon?.color || getDeterministicColor(admin.id || admin.full_name));
   const [iconLabel, setIconLabel] = useState(currentAccess.map_icon?.label || getInitials(admin.full_name));
@@ -148,8 +150,10 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
         paths: menus,
         permissions: permissions,
         map_icon: { type: iconType, color: iconColor, label: iconLabel },
+        hide_location: hideLocation,
         commissions: currentAccess.commissions || [],
         bonuses: currentAccess.bonuses || [],
+        no_commission: !giveCommission,
         // Tanggal terbalik (diketik manual) ditukar supaya rentangnya tetap berlaku.
         // Jam hanya berlaku bila mulai & selesai sama-sama diisi.
         work_range: workFrom || workTo || (workStart && workEnd)
@@ -164,6 +168,12 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
 
       const { error: menuError } = await supabase.from('admin_profiles').update({ allowed_paths: newAllowedPaths }).eq('id', admin.id);
       if (menuError) throw menuError;
+
+      // Lokasi disembunyikan: hapus posisi terakhirnya supaya tidak tersisa di peta superadmin.
+      if (hideLocation) {
+        const { error: locError } = await supabase.from('admin_locations').delete().eq('admin_id', admin.id);
+        if (locError) throw locError;
+      }
 
       // Ganti seluruh daftar akses pelanggan admin ini
       const { error: delError } = await supabase.from('admin_customer_access').delete().eq('admin_id', admin.id);
@@ -246,6 +256,18 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
                         </button>
                       ))}
                     </div>
+                  </div>
+
+                  {/* Komisi: superadmin bisa matikan, admin ini jadi tanpa komisi sama sekali */}
+                  <div className={`flex items-center gap-3 p-3 rounded-2xl border ${giveCommission ? 'border-emerald-200 bg-emerald-50/60' : 'border-gray-200 bg-gray-50/60'}`}>
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${giveCommission ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-400'}`}>
+                      <Wallet size={17} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-gray-800">Komisi / Jasa</p>
+                      <p className="text-[11px] text-gray-400">{giveCommission ? 'Admin ini dapat komisi per transaksi' : 'Admin ini tidak dapat komisi sama sekali'}</p>
+                    </div>
+                    <ToggleSwitch label="Beri komisi ke admin ini" checked={giveCommission} onChange={setGiveCommission} />
                   </div>
 
                   {/* Beranda: satu-satunya halaman tanpa modul hak akses */}
@@ -340,6 +362,13 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
               {/* SECTION: Icon Peta */}
               {activeSection === 'icon' && (
                 <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-gray-200">
+                    <div>
+                      <p className="text-xs font-bold text-gray-800">Tampilkan lokasi di peta</p>
+                      <p className="text-[10px] text-gray-500">Matikan bila admin ini tidak perlu dilacak GPS-nya. Rute & navigasi di HP-nya tetap jalan.</p>
+                    </div>
+                    <ToggleSwitch label="Tampilkan lokasi admin di peta" checked={!hideLocation} onChange={(on) => setHideLocation(!on)} />
+                  </div>
                   {/* Live Preview */}
                   <div className="flex justify-center py-3">
                     <div className="relative flex flex-col items-center" style={{ filter: 'drop-shadow(0 4px 6px rgba(0,0,0,0.35))' }}>

@@ -458,3 +458,28 @@ describe('commissionPayoutStatus', () => {
     expect(s).toMatchObject({ key: 'paid', label: 'Lunas · Sudah dikirim', progress: 100 });
   });
 });
+
+describe('komisi dinonaktifkan per admin (no_commission)', () => {
+  const trx = [
+    { id: 't1', status: 'LUNAS', type: 'retail', payment_method: 'CASH', cashier_id: 'adm-1', cashier_name: 'Budi' },
+    { id: 't2', status: 'LUNAS', type: 'retail', payment_method: 'CASH', cashier_id: 'adm-1', cashier_name: 'Budi' },
+  ];
+  const bonuses = [{ amount: 50000, period: monthKey(new Date()) }];
+
+  it('admin tanpa komisi: auto, bonus, dan total semua nol', () => {
+    const on = calculateAdminCommissions(trx, 'adm-1', 'Budi', 10000, [], 'admin', null, bonuses, false);
+    expect(on.autoEarned).toBe(20000);
+    expect(on.totalEarned).toBe(70000);
+
+    const off = calculateAdminCommissions(trx, 'adm-1', 'Budi', 10000, [], 'admin', null, bonuses, true);
+    expect(off.earnedTrxCount).toBe(0);
+    expect(off.autoEarned).toBe(0);
+    expect(off.bonusTotal).toBe(0);
+    expect(off.totalEarned).toBe(0);
+  });
+
+  it('commissionByMonth kosong saat komisi dimatikan', () => {
+    const rows = commissionByMonth(trx, 'adm-1', 'Budi', 10000, 'admin', [], bonuses, true);
+    expect(rows.every((r) => r.amount === 0)).toBe(true);
+  });
+});

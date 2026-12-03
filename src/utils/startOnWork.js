@@ -64,10 +64,10 @@ export function describeWorkRange(range) {
 
 // Ringkasan saat Selesai Kerja: transaksi lunas atas nama admin sejak klik Mari Mulai (aturan atribusi sama
 // dengan komisi bulanan). Pendapatan kotor = jumlah harga; komisi = jumlah transaksi × tarif Superadmin.
-export function workEarnings({ transactions = [], startedAt, adminId, adminName, fee = 10000 }) {
+export function workEarnings({ transactions = [], startedAt, adminId, adminName, fee = 10000, noCommission = false }) {
   const since = Date.parse(startedAt);
   const inSession = transactions.filter((t) => Date.parse(t.date || t.created_at) >= since);
-  const list = matchingCommissionTransactions(inSession, adminId, adminName);
+  const list = matchingCommissionTransactions(inSession, adminId, adminName, 'admin', noCommission);
   const perCustomer = Number(fee) || 10000;
   return {
     list,

@@ -8,7 +8,7 @@ import { MAP_MAX_ZOOM } from '../utils/mapConfig';
 import { createAdminMapIcon } from '../utils/adminMapIcons';
 
 const DEFAULT_CENTER = [-2.5, 118];
-const GLIDE_MS = 1000;
+const GLIDE_MS = 400;
 
 // Geser penanda perlahan ke posisi baru (ease-out) supaya ikon admin bergerak mulus, tidak melompat.
 const glideTo = (entry, to) => {

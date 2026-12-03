@@ -235,7 +235,8 @@ const DashboardSuperadmin = (props) => {
       currentAccess.commissions || [],
       'admin',
       monthKey(now),
-      currentAccess.bonuses || []
+      currentAccess.bonuses || [],
+      currentAccess.no_commission
     );
     return { cashier, matchedAdmin, comm, isCS };
   });
