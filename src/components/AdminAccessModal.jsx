@@ -51,6 +51,7 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
   const [expandedModules, setExpandedModules] = useState(new Set());
 
   // Map icon state
+  const [hideLocation, setHideLocation] = useState(currentAccess.hide_location);
   const [iconType, setIconType] = useState(currentAccess.map_icon?.type || 'motor');
   const [iconColor, setIconColor] = useState(currentAccess.map_icon?.color || getDeterministicColor(admin.id || admin.full_name));
   const [iconLabel, setIconLabel] = useState(currentAccess.map_icon?.label || getInitials(admin.full_name));
@@ -149,6 +150,7 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
         paths: menus,
         permissions: permissions,
         map_icon: { type: iconType, color: iconColor, label: iconLabel },
+        hide_location: hideLocation,
         commissions: currentAccess.commissions || [],
         bonuses: currentAccess.bonuses || [],
         no_commission: !giveCommission,
@@ -166,6 +168,12 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
 
       const { error: menuError } = await supabase.from('admin_profiles').update({ allowed_paths: newAllowedPaths }).eq('id', admin.id);
       if (menuError) throw menuError;
+
+      // Lokasi disembunyikan: hapus posisi terakhirnya supaya tidak tersisa di peta superadmin.
+      if (hideLocation) {
+        const { error: locError } = await supabase.from('admin_locations').delete().eq('admin_id', admin.id);
+        if (locError) throw locError;
+      }
 
       // Ganti seluruh daftar akses pelanggan admin ini
       const { error: delError } = await supabase.from('admin_customer_access').delete().eq('admin_id', admin.id);
@@ -354,6 +362,13 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
               {/* SECTION: Icon Peta */}
               {activeSection === 'icon' && (
                 <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-gray-200">
+                    <div>
+                      <p className="text-xs font-bold text-gray-800">Tampilkan lokasi di peta</p>
+                      <p className="text-[10px] text-gray-500">Matikan bila admin ini tidak perlu dilacak GPS-nya. Rute & navigasi di HP-nya tetap jalan.</p>
+                    </div>
+                    <ToggleSwitch label="Tampilkan lokasi admin di peta" checked={!hideLocation} onChange={(on) => setHideLocation(!on)} />
+                  </div>
                   {/* Live Preview */}
                   <div className="flex justify-center py-3">
                     <div className="relative flex flex-col items-center" style={{ filter: 'drop-shadow(0 4px 6px rgba(0,0,0,0.35))' }}>

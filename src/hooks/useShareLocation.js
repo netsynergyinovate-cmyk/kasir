@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
-import { shouldUploadLocation } from '../utils/location';
 import { distanceMeters } from '../utils/geo';
 
 const ROUTE_ORIGIN_MOVE_METERS = 150;
@@ -16,10 +15,10 @@ const GEO_OPTIONS = { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 };
 // supaya jalur jalan tidak dihitung ulang terus-menerus.
 // retry(): dipanggil dari ketukan tombol; memicu dialog izin lokasi (beberapa browser hanya menampilkannya
 // setelah interaksi pengguna) dan memulai ulang pemantauan.
-export function useShareLocation({ enabled, userId }) {
+// share=false: GPS tetap dipakai untuk rute/navigasi, tapi posisi tidak dikirim ke superadmin (disembunyikan).
+export function useShareLocation({ enabled, userId, share = true }) {
   const [state, setState] = useState({ status: 'waiting', position: null, routeOrigin: null });
   const [attempt, setAttempt] = useState(0);
-  const lastUploadRef = useRef(null);
   const latestRef = useRef(null);
 
   const supported = typeof navigator !== 'undefined' && 'geolocation' in navigator;
@@ -27,7 +26,6 @@ export function useShareLocation({ enabled, userId }) {
   const active = Boolean(enabled && userId && supported && secure);
 
   const upload = useCallback((position) => {
-    lastUploadRef.current = { ...position, at: Date.now() };
     supabase
       .from('admin_locations')
       .upsert({
@@ -43,7 +41,14 @@ export function useShareLocation({ enabled, userId }) {
   }, [userId]);
 
   const handleSuccess = useCallback((result) => {
-    const position = { lat: result.coords.latitude, lng: result.coords.longitude, accuracy: result.coords.accuracy };
+    // heading dari GPS (derajat dari utara) hanya ada saat bergerak; null/NaN saat diam.
+    const { heading } = result.coords;
+    const position = {
+      lat: result.coords.latitude,
+      lng: result.coords.longitude,
+      accuracy: result.coords.accuracy,
+      heading: Number.isFinite(heading) ? heading : null,
+    };
     latestRef.current = position;
 
     setState((previous) => ({
@@ -54,8 +59,9 @@ export function useShareLocation({ enabled, userId }) {
         : previous.routeOrigin,
     }));
 
-    if (shouldUploadLocation(lastUploadRef.current, position, Date.now())) upload(position);
-  }, [upload]);
+    // Tanpa jeda: tiap pembaruan GPS langsung dikirim supaya superadmin melihat posisi real-time.
+    if (share) upload(position);
+  }, [upload, share]);
 
   const handleError = useCallback((error) => {
     setState((previous) => ({ ...previous, status: error.code === 1 ? 'denied' : 'unavailable' }));
@@ -68,7 +74,7 @@ export function useShareLocation({ enabled, userId }) {
 
     // Saat admin diam, watchPosition jarang memicu callback; kirim ulang posisi terakhir agar tetap "aktif".
     const heartbeat = setInterval(() => {
-      if (latestRef.current) upload(latestRef.current);
+      if (share && latestRef.current) upload(latestRef.current);
     }, HEARTBEAT_MS);
 
     // Kembali ke aplikasi setelah layar dikunci/pindah tab: minta posisi segar segera.
@@ -84,7 +90,7 @@ export function useShareLocation({ enabled, userId }) {
       clearInterval(heartbeat);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [active, attempt, handleSuccess, handleError, upload]);
+  }, [active, attempt, handleSuccess, handleError, upload, share]);
 
   const retry = useCallback(() => {
     if (!active) return;

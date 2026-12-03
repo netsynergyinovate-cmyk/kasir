@@ -99,7 +99,11 @@ export default function App() {
   const [packages, setPackages] = useState([]);
 
   // Admin membagikan posisinya ke superadmin selama aplikasi terbuka; superadmin memantau posisi semua admin.
-  const shareLocation = useShareLocation({ enabled: session?.profile?.role === 'admin', userId: session?.user?.id });
+  const shareLocation = useShareLocation({
+    enabled: session?.profile?.role === 'admin',
+    userId: session?.user?.id,
+    share: !session?.profile?.allowed_paths?.hide_location,
+  });
   const adminLocations = useAdminLocations({ enabled: session?.profile?.role === 'superadmin' });
 
   // Label kunjungan untuk daftar Pelanggan: hanya yang sudah didatangi dan masih menunggu / perlu didatangi lagi.

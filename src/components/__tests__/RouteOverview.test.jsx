@@ -91,9 +91,10 @@ describe('Dashboard route overview (what an admin sees on the home page)', () =>
     expect(html).not.toContain('Urutan kunjungan');
   });
 
-  it('tells the admin that the location is shared and the route starts from their position', () => {
+  it('does not tell the admin anything about their location being shared or tracked', () => {
     const html = render({ customers: routeCustomers, visits: [], locationStatus: 'active', myPosition: { lat: -6.2, lng: 106.8 }, origin: { lat: -6.2, lng: 106.8 } });
-    expect(html).toContain('Lokasi Anda dibagikan ke superadmin');
+    expect(html).not.toContain('dibagikan ke superadmin');
+    expect(html).not.toContain('Akurasi');
   });
 
   it('asks the admin to allow location access when it was denied', () => {

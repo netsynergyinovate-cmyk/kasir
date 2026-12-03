@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('../../components/RouteMap', () => ({ default: () => <div data-testid="route-map" /> }));
+vi.mock('../../components/NavMap3D', () => ({ default: () => <div data-testid="nav-map-3d" /> }));
 vi.mock('../../utils/routing', () => ({ fetchRoadRoute: () => Promise.resolve(null) }));
 
 const inserted = [];

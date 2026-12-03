@@ -20,6 +20,7 @@
     "jszip": "^3.10.2",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.16.0",
+    "maplibre-gl": "^5.24.1",
     "onnxruntime-web": "^1.30.0",
     "ppu-paddle-ocr": "^6.6.0",
     "qrcode-generator": "^2.0.4",
