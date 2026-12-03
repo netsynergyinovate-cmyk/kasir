@@ -1,5 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import process from 'node:process';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../api/_lib/verifySuperadmin.js', () => {
   const verifyStaff = vi.fn();
   // verifyPermission diuji sendiri (verifyPermission.test.js); di sini cukup ikut hasil verifyStaff.
@@ -235,124 +234,68 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
     });
   });
 
-  describe('Inbound Webhook (Auto-Payment & Auto-Konfirmasi)', () => {
+  describe('Simulasi pesan masuk (simulate-inbound, jalur sama dengan poll-inbox)', () => {
     beforeEach(() => {
-      process.env.WHATSAPP_WEBHOOK_SECRET = 'test-secret';
+      verifySuperadmin.mockResolvedValue({});
     });
 
-    afterEach(() => {
-      delete process.env.WHATSAPP_WEBHOOK_SECRET;
-    });
-
-    it('rejects webhook with missing or wrong secret and never touches the database', async () => {
-      const res1 = makeRes();
-      await handler({ method: 'POST', url: '/api/whatsapp/webhook', body: { from: '6281234567890', type: 'image', media_url: 'https://x/y.jpg' } }, res1);
-      expect(res1.statusCode).toBe(401);
-
-      const res2 = makeRes();
-      await handler({ method: 'POST', url: '/api/whatsapp/webhook?secret=salah', body: { from: '6281234567890', type: 'image', media_url: 'https://x/y.jpg' } }, res2);
-      expect(res2.statusCode).toBe(401);
-
+    it('wajib superadmin dan tidak menyentuh database bila ditolak', async () => {
+      verifySuperadmin.mockResolvedValue({ error: { status: 403, message: 'Forbidden' } });
+      const res = makeRes();
+      await handler({ method: 'POST', body: { action: 'simulate-inbound', from: '6281234567890', type: 'image', media_url: 'https://x/y.jpg' } }, res);
+      expect(res.statusCode).toBe(403);
       expect(getServiceClient).not.toHaveBeenCalled();
     });
 
-    it('accepts secret via x-webhook-secret header', async () => {
-      getServiceClient.mockReturnValue({ from: () => ({ insert: vi.fn().mockResolvedValue({ error: null }) }) });
+    it('tanpa action bukan lagi webhook publik', async () => {
       const res = makeRes();
-      await handler({ method: 'POST', url: '/api/whatsapp/webhook', headers: { 'x-webhook-secret': 'test-secret' }, body: { text: 'Halo' } }, res);
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('fails closed with 503 when WHATSAPP_WEBHOOK_SECRET is not configured', async () => {
-      delete process.env.WHATSAPP_WEBHOOK_SECRET;
-      const res = makeRes();
-      await handler({ method: 'POST', url: '/api/whatsapp/webhook?secret=apa-saja', body: { from: '6281234567890', type: 'image' } }, res);
-      expect(res.statusCode).toBe(503);
+      await handler({ method: 'POST', url: '/api/whatsapp/webhook', body: { from: '6281234567890', type: 'image', media_url: 'https://x/y.jpg' } }, res);
+      expect(res.statusCode).toBe(400);
       expect(getServiceClient).not.toHaveBeenCalled();
     });
-    it('skips when no valid phone number in payload', async () => {
+
+    it('pesan teks (termasuk klaim "sudah transfer") diabaikan tanpa log, transaksi, maupun balasan', async () => {
+      const from = vi.fn();
+      getServiceClient.mockReturnValue({ from });
+      const res = makeRes();
+      await handler({ method: 'POST', body: { action: 'simulate-inbound', from: '6281234567890', text: 'Halo admin, saya sudah transfer tagihan internet' } }, res);
+      expect(res.body.status).toBe('ignored_not_proof');
+      expect(from).not.toHaveBeenCalled();
+      expect(sendWaMessage).not.toHaveBeenCalled();
+    });
+
+    it('foto dari nomor yang bukan pelanggan diabaikan tanpa log', async () => {
+      const mockInsertLog = vi.fn();
       getServiceClient.mockReturnValue({
-        from: () => ({ insert: vi.fn().mockResolvedValue({ error: null }) })
+        from: (table) => (table === 'customers'
+          ? { select: () => ({ ilike: () => Promise.resolve({ data: [] }), then: (r) => r({ data: [] }) }) }
+          : { insert: mockInsertLog }),
       });
       const res = makeRes();
-      await handler({
-        method: 'POST',
-        url: '/api/whatsapp/webhook?secret=test-secret',
-        body: { text: 'Halo' }
-      }, res);
-
-      expect(res.statusCode).toBe(200);
-      expect(res.body.message).toMatch(/No valid sender phone/i);
+      await handler({ method: 'POST', body: { action: 'simulate-inbound', from: '6289999999999', type: 'image', media_url: 'https://x/y.jpg' } }, res);
+      expect(res.body.status).toBe('ignored_unregistered');
+      expect(mockInsertLog).not.toHaveBeenCalled();
+      expect(sendWaMessage).not.toHaveBeenCalled();
     });
 
-    it('demands photo proof and does NOT pay when customer sends text claiming payment without image', async () => {
-      const mockCustomer = {
-        id: 'cust-101',
-        custid: 'CUST-101',
-        name: 'Ahmad Fauzi',
-        phone: '081234567890',
-        package: 'NET HOME 20 Mbps',
-        price: 200000,
-        due_date: 25,
-        status: 'isolir'
-      };
-
+    it('pelanggan yang sudah LUNAS bulan ini tidak dibuatkan transaksi kedua; ditandai cek manual', async () => {
+      const mockCustomer = { id: 'cust-101', name: 'Ahmad Fauzi', phone: '081234567890', price: 200000, status: 'aktif' };
       const mockInsertTrx = vi.fn();
-      const mockUpdateCust = vi.fn();
       const mockInsertLog = vi.fn().mockResolvedValue({ error: null });
-
-      const mockAdminClient = {
+      getServiceClient.mockReturnValue({
         from: (table) => {
-          if (table === 'company_settings') {
-            return {
-              select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { api_monitoring_url: 'https://noc.test', api_monitoring_key: 'token-bot', whatsapp_enabled: true } }) }) })
-            };
-          }
-          if (table === 'whatsapp_logs') {
-            return { insert: mockInsertLog };
-          }
-          if (table === 'customers') {
-            return {
-              select: () => ({
-                ilike: () => Promise.resolve({ data: [mockCustomer], error: null })
-              }),
-              update: mockUpdateCust
-            };
-          }
-          if (table === 'transactions') {
-            return { insert: mockInsertTrx };
-          }
-          return { select: vi.fn(), insert: vi.fn(), update: vi.fn() };
-        }
-      };
-
-      getServiceClient.mockReturnValue(mockAdminClient);
-      sendWaMessage.mockResolvedValue({ ok: true, status: 200, body: {} });
-
-      const res = makeRes();
-      await handler({
-        method: 'POST',
-        url: '/api/whatsapp/webhook?secret=test-secret',
-        body: {
-          from: '6281234567890',
-          text: 'Halo admin kasir, saya sudah transfer tagihan internet'
-        }
-      }, res);
-
-      expect(res.statusCode).toBe(200);
-      expect(res.body.ok).toBe(true);
-      expect(res.body.status).toBe('proof_photo_required');
-      expect(res.body.customer).toBe('Ahmad Fauzi');
-
-      // Memastikan transaksi TIDAK dibuat dan status pelanggan TIDAK berubah
-      expect(mockInsertTrx).not.toHaveBeenCalled();
-      expect(mockUpdateCust).not.toHaveBeenCalled();
-
-      // Memastikan pesan minta foto bukti transfer dikirim via WhatsApp
-      expect(sendWaMessage).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'token-bot' }), {
-        number: '6281234567890',
-        message: expect.stringMatching(/FOTO STRUK TRANSFER/i)
+          if (table === 'company_settings') return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { api_monitoring_url: 'https://noc.test', api_monitoring_key: 'token-bot', whatsapp_enabled: true } }) }) }) };
+          if (table === 'customers') return { select: () => ({ ilike: () => Promise.resolve({ data: [mockCustomer] }) }) };
+          if (table === 'transactions') return { select: () => ({ eq: () => ({ gte: () => ({ eq: () => Promise.resolve({ data: [{ id: 'trx-1', invoice_number: 'INV-1' }] }) }) }) }), insert: mockInsertTrx };
+          return { insert: mockInsertLog };
+        },
       });
+      const res = makeRes();
+      await handler({ method: 'POST', body: { action: 'simulate-inbound', from: '6281234567890', type: 'image', media_url: 'https://x/modem.jpg' } }, res);
+      expect(res.body.status).toBe('already_paid_this_month');
+      expect(mockInsertTrx).not.toHaveBeenCalled();
+      expect(sendWaMessage).not.toHaveBeenCalled();
+      expect(mockInsertLog).toHaveBeenCalledWith(expect.objectContaining({ kind: 'inbound_manual_review' }));
     });
 
     it('automatically processes payment when registered customer sends payment proof image', async () => {
@@ -415,8 +358,8 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
       const res = makeRes();
       await handler({
         method: 'POST',
-        url: '/api/whatsapp/webhook?secret=test-secret',
         body: {
+          action: 'simulate-inbound',
           from: '6281234567890',
           type: 'image',
           media_url: 'https://example.com/bukti-transfer.jpg',
@@ -513,8 +456,8 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
       const res = makeRes();
       await handler({
         method: 'POST',
-        url: '/api/whatsapp/webhook?secret=test-secret',
         body: {
+          action: 'simulate-inbound',
           device: '9884_IQOO_Z10',
           from: '156191435051118@lid',
           push_name: 'Jefri Afriansyah Maulana',
@@ -589,7 +532,7 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
       expect(sendWaMessage).not.toHaveBeenCalled();
     });
 
-    it('memproses pesan baru tanpa membalas obrolan (bot Hermes yang menjawab)', async () => {
+    it('pesan teks dari inbox diabaikan tanpa balasan (bot Hermes yang menjawab)', async () => {
       const admin = makeAdmin({ cursor: 5 });
       verifyStaff.mockResolvedValue({ adminClient: admin.client });
       fetchWaInbox.mockResolvedValueOnce({ ok: true, data: [{ id: 6, phone: '6289999999999', name: 'Tamu', text: 'halo', hasMedia: false }], next: 6 });
@@ -598,7 +541,7 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
       await handler({ method: 'POST', body: { action: 'poll-inbox' } }, res);
 
       expect(fetchWaInbox).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'noc_saved' }), 5, 10);
-      expect(res.body).toMatchObject({ ok: true, processed: 1, cursor: 6, results: [{ id: 6, status: 'unregistered_customer' }] });
+      expect(res.body).toMatchObject({ ok: true, processed: 1, cursor: 6, results: [{ id: 6, status: 'ignored_not_proof' }] });
       expect(admin.claims[0]).toEqual({ vals: { whatsapp_inbox_cursor: 6 }, filters: [['id', 1], ['whatsapp_inbox_cursor', 5]] });
       expect(sendWaMessage).not.toHaveBeenCalled();
       expect(fetchWaInboxMedia).not.toHaveBeenCalled();
