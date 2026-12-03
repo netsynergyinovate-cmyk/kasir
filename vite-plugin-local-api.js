@@ -20,13 +20,13 @@ export function resolveApiFile(urlPath, apiDir) {
     return directFile;
   }
 
-  // 2. Cek index.js jika path adalah direktori (misal /api/watbiz -> <apiDir>/watbiz/index.js)
+  // 2. Cek index.js jika path adalah direktori (misal /api/whatsapp -> <apiDir>/whatsapp/index.js)
   const indexFile = path.join(apiDir, ...parts, 'index.js');
   if (fs.existsSync && fs.existsSync(indexFile) && indexFile.startsWith(apiDir + path.sep)) {
     return indexFile;
   }
 
-  // 3. Cek sub-route rewrite (misal /api/watbiz/webhook -> <apiDir>/watbiz/index.js)
+  // 3. Cek sub-route rewrite (misal /api/whatsapp/webhook -> <apiDir>/whatsapp/index.js)
   if (parts.length > 1) {
     const parentIndex = path.join(apiDir, parts[0], 'index.js');
     if (fs.existsSync && fs.existsSync(parentIndex) && parentIndex.startsWith(apiDir + path.sep)) {

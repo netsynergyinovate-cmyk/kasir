@@ -6,7 +6,7 @@ import {
   AlertTriangle, Printer, User, LogOut, Image, 
   Key, Eye, EyeOff, Activity, CheckCircle2, XCircle, Send,
   Zap, RefreshCw, Server, ShieldCheck, Crown, SlidersHorizontal, Users, MessageCircle,
-  Copy, Check, Webhook, ExternalLink, ZoomIn, X, ChevronDown, ChevronUp, 
+  Webhook, ExternalLink, ZoomIn, X, ChevronDown, ChevronUp, 
   ImagePlus, Loader2, FileText
 } from 'lucide-react';
 import { formatRupiah } from '../utils/format';
@@ -99,8 +99,7 @@ const Settings = ({
 
   const [localCompany, setLocalCompany] = useState(() => ({
     ...companyInfo,
-    watbizToken: companyInfo?.watbizToken || (typeof window !== 'undefined' ? localStorage.getItem('watbiz_token') : '') || '51dad347-d267-4254-9858-3e3b19c76c53',
-    watbizEnabled: companyInfo?.watbizEnabled ?? (typeof window !== 'undefined' ? localStorage.getItem('watbiz_enabled') !== 'false' : true),
+    whatsappEnabled: companyInfo?.whatsappEnabled ?? (typeof window !== 'undefined' ? localStorage.getItem('whatsapp_enabled') !== 'false' : true),
   }));
 
   const [showApiKey, setShowApiKey] = useState(false);
@@ -110,22 +109,17 @@ const Settings = ({
   const [testApiResult, setTestApiResult] = useState(null);
   const [ebillingLogs, setEbillingLogs] = useState([]);
   const [livePingStatus, setLivePingStatus] = useState(null);
-  const [showWatbizToken, setShowWatbizToken] = useState(false);
+  const [showWhatsappToken, setShowWhatsappToken] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(() => {
     return searchParams.get('tab') || localStorage.getItem('kasir_settings_tab') || 'umum';
   });
 
   useSearchParamSync(setSearchParams, 'tab', activeTab, 'umum', 'kasir_settings_tab');
-  const [watbizTestNumber, setWatbizTestNumber] = useState('');
-  const [isTestingWatbiz, setIsTestingWatbiz] = useState(false);
-  const [watbizTestResult, setWatbizTestResult] = useState(null);
-  const [watbizLogs, setWatbizLogs] = useState([]);
-  const [copiedWebhook, setCopiedWebhook] = useState(false);
-  const [isRegisteringWebhook, setIsRegisteringWebhook] = useState(false);
-  const [registerWebhookResult, setRegisterWebhookResult] = useState(null);
-  const [registeredWebhookUrl, setRegisteredWebhookUrl] = useState(null);
-  const [isLoadingWebhookStatus, setIsLoadingWebhookStatus] = useState(false);
+  const [whatsappTestNumber, setWhatsappTestNumber] = useState('');
+  const [isTestingWhatsapp, setIsTestingWhatsapp] = useState(false);
+  const [whatsappTestResult, setWhatsappTestResult] = useState(null);
+  const [whatsappLogs, setWhatsappLogs] = useState([]);
 
   // Simulasi Webhook Lokal (Auto-payment test langsung dari localhost)
   const [simCustomerPhone, setSimCustomerPhone] = useState('');
@@ -135,7 +129,6 @@ const Settings = ({
   const [isSimulating, setIsSimulating] = useState(false);
   const [simResult, setSimResult] = useState(null);
 
-  const defaultWebhookUrl = typeof window !== 'undefined' ? `${window.location.origin}/api/watbiz` : '';
   const isLocalhost = typeof window !== 'undefined' && (
     window.location.hostname === 'localhost' ||
     window.location.hostname === '127.0.0.1' ||
@@ -143,41 +136,21 @@ const Settings = ({
     window.location.hostname.startsWith('10.')
   );
 
-  const [webhookUrlDraft, setWebhookUrlDraft] = useState(() => {
-    const saved = typeof window !== 'undefined' ? localStorage.getItem('kasir_watbiz_webhook_url') : '';
-    // Jika tersimpan localhost tapi sekarang diakses di domain publik hasil deploy, otomatis gunakan domain publik aktif
-    const isPublic = typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1';
-    if (saved && (saved.includes('localhost') || saved.includes('127.0.0.1')) && isPublic) {
-      return defaultWebhookUrl;
-    }
-    return saved || defaultWebhookUrl;
-  });
-
-  // Otomatis pakai domain publik jika URL tersimpan masih localhost tetapi aplikasi diakses dari deploy publik
-  const shouldUsePublicWebhookUrl = !isLocalhost && Boolean(webhookUrlDraft) && (webhookUrlDraft.includes('localhost') || webhookUrlDraft.includes('127.0.0.1'));
-  const webhookUrlInput = shouldUsePublicWebhookUrl ? defaultWebhookUrl : webhookUrlDraft;
-
-  useEffect(() => {
-    if (shouldUsePublicWebhookUrl) {
-      try { localStorage.setItem('kasir_watbiz_webhook_url', defaultWebhookUrl); } catch { /* localStorage bisa diblokir */ }
-    }
-  }, [shouldUsePublicWebhookUrl, defaultWebhookUrl]);
-
   const [logFilter, setLogFilter] = useState('all');
   const [expandedLogId, setExpandedLogId] = useState(null);
   const [previewImageModal, setPreviewImageModal] = useState(null);
   const [isLoadingLogs, setIsLoadingLogs] = useState(false);
 
-  const loadWatbizLogs = async (showLoading = false) => {
+  const loadWhatsappLogs = async (showLoading = false) => {
     if (showLoading) setIsLoadingLogs(true);
     try {
-      const query = supabase.from('watbiz_logs').select('*');
+      const query = supabase.from('whatsapp_logs').select('*');
       const res = typeof query?.order === 'function'
         ? await query.order('sent_at', { ascending: false }).limit(60)
         : await query;
-      if (res?.data) setWatbizLogs(res.data);
+      if (res?.data) setWhatsappLogs(res.data);
     } catch (err) {
-      console.warn('Gagal memuat watbiz_logs:', err);
+      console.warn('Gagal memuat whatsapp_logs:', err);
     } finally {
       if (showLoading) setIsLoadingLogs(false);
     }
@@ -213,8 +186,8 @@ const Settings = ({
         }
       }
 
-      // 2. Simpan foto asli ke watbiz_logs
-      await supabase.from('watbiz_logs').update({
+      // 2. Simpan foto asli ke whatsapp_logs
+      await supabase.from('whatsapp_logs').update({
         response_detail: JSON.stringify(detail)
       }).eq('id', log.id);
 
@@ -229,42 +202,23 @@ const Settings = ({
       }
 
       window.dispatchEvent(new CustomEvent('kasir:proof-updated', { detail: { transactionId: trxId } }));
-      await loadWatbizLogs(true);
+      await loadWhatsappLogs(true);
       alert('Foto bukti asli dari WhatsApp pelanggan berhasil disimpan ke database!');
     } catch (err) {
       alert('Gagal mengunggah foto bukti: ' + err.message);
     }
   };
 
-  const fetchRegisteredWebhook = async () => {
-    if (!session?.access_token) return;
-    setIsLoadingWebhookStatus(true);
-    try {
-      const res = await fetch('/api/watbiz', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify({ action: 'get-webhook' }),
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        setRegisteredWebhookUrl(data.webhookUrl || null);
-      }
-    } catch { /* diabaikan: best-effort */ }
-    setIsLoadingWebhookStatus(false);
-  };
-
-  // Membuka tab Watbiz memulai pengambilan data (dengan indikator loading) lalu polling tiap 8 detik
+  // Membuka tab WhatsApp memulai pengambilan data (dengan indikator loading) lalu polling tiap 8 detik
   useEffect(() => {
-    if (activeTab === 'watbiz') {
+    if (activeTab === 'whatsapp') {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- memulai fetch + indikator loading
-      loadWatbizLogs(true);
-      fetchRegisteredWebhook();
+      loadWhatsappLogs(true);
       const interval = setInterval(() => {
-        loadWatbizLogs(false);
+        loadWhatsappLogs(false);
       }, 8000);
       return () => clearInterval(interval);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- loader dibuat ulang tiap render; hanya tab yang memicu
   }, [activeTab]);
 
 
@@ -297,7 +251,7 @@ const Settings = ({
     { key: 'umum', label: 'Umum', icon: SlidersHorizontal },
     ...(canToko ? [{ key: 'toko', label: 'Toko', icon: Building2 }] : []),
     ...(can('settings.company') ? [{ key: 'invoice-instansi', label: 'Invoice Instansi', icon: FileText }] : []),
-    ...(isSuper || can('whatsapp.logs') ? [{ key: 'watbiz', label: 'WhatsApp', icon: MessageCircle }] : []),
+    ...(isSuper || can('whatsapp.logs') ? [{ key: 'whatsapp', label: 'WhatsApp', icon: MessageCircle }] : []),
     ...(isSuper ? [
       { key: 'ebilling', label: 'E-Billing', icon: Activity },
       { key: 'admin', label: 'Admin', icon: Users },
@@ -305,93 +259,36 @@ const Settings = ({
     ] : []),
   ];
 
-  // Tombol "Test Ping" WhatsApp (Watbiz): kirim satu pesan tes sungguhan lewat proxy server
-  // (api/watbiz/ping.js), supaya token tervalidasi tanpa diblokir CORS dan tanpa expose token
-  // dari sisi client ke domain lain.
-  const handleTestWatbiz = async () => {
-    if (!localCompany.watbizToken) {
-      setWatbizTestResult({ success: false, message: 'Isi token Watbiz terlebih dahulu.' });
+  // Tombol "Test Ping" WhatsApp: kirim satu pesan tes sungguhan lewat server KAsir -> aplikasi Monitoring (NOC).
+  const handleTestWhatsapp = async () => {
+    if (!localCompany.apiMonitoringUrl || !localCompany.apiMonitoringKey) {
+      setWhatsappTestResult({ success: false, message: 'Isi URL dan API Key aplikasi Monitoring terlebih dahulu.' });
       return;
     }
-    if (!watbizTestNumber.trim()) {
-      setWatbizTestResult({ success: false, message: 'Isi nomor WhatsApp tujuan tes (contoh: 628123456789).' });
+    if (!whatsappTestNumber.trim()) {
+      setWhatsappTestResult({ success: false, message: 'Isi nomor WhatsApp tujuan tes (contoh: 628123456789).' });
       return;
     }
-    setIsTestingWatbiz(true);
-    setWatbizTestResult(null);
+    setIsTestingWhatsapp(true);
+    setWhatsappTestResult(null);
     try {
       const { data: { session: authSession } } = await supabase.auth.getSession();
-      const response = await fetch('/api/watbiz', {
+      const response = await fetch('/api/whatsapp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authSession?.access_token}` },
-        body: JSON.stringify({ action: 'ping', token: localCompany.watbizToken, to: watbizTestNumber.trim(), senderName: myFullName || null }),
+        body: JSON.stringify({ action: 'ping', url: localCompany.apiMonitoringUrl, apiKey: localCompany.apiMonitoringKey, to: whatsappTestNumber.trim(), senderName: myFullName || null }),
       });
       const result = await response.json();
       if (response.ok && result.ok) {
-        setWatbizTestResult({ success: true, message: `Pesan tes terkirim ke ${watbizTestNumber.trim()}.`, detail: JSON.stringify(result.body) });
+        setWhatsappTestResult({ success: true, message: `Pesan tes masuk antrean Hermes, terkirim ke ${whatsappTestNumber.trim()} dalam ±10 detik.`, detail: JSON.stringify(result.body) });
       } else {
-        setWatbizTestResult({ success: false, message: result.error || 'Watbiz menolak permintaan.', detail: JSON.stringify(result.body || result) });
+        setWhatsappTestResult({ success: false, message: result.error || result.body?.message || result.body?.data?.error || 'Aplikasi Monitoring menolak permintaan.', detail: JSON.stringify(result.body || result) });
       }
-      loadWatbizLogs();
+      loadWhatsappLogs();
     } catch (err) {
-      setWatbizTestResult({ success: false, message: 'Gagal menghubungi server: ' + err.message });
+      setWhatsappTestResult({ success: false, message: 'Gagal menghubungi server: ' + err.message });
     }
-    setIsTestingWatbiz(false);
-  };
-
-  // Mendaftarkan Webhook URL otomatis ke sistem Watbiz via API v2 (POST /api/v2/webhook)
-  const handleRegisterWebhook = async () => {
-    if (!localCompany.watbizToken) {
-      setRegisterWebhookResult({ success: false, message: 'Isi token API Watbiz terlebih dahulu.' });
-      return;
-    }
-    const targetUrl = (webhookUrlInput || '').trim() || defaultWebhookUrl;
-    if (!targetUrl) {
-      setRegisterWebhookResult({ success: false, message: 'URL Webhook wajib diisi.' });
-      return;
-    }
-
-    if (targetUrl.includes('localhost') || targetUrl.includes('127.0.0.1')) {
-      const proceed = window.confirm(
-        '⚠️ Perhatian: URL mengarah ke LOCALHOST. Server Watbiz di cloud internet tidak dapat mengirim webhook ke komputer lokal Anda tanpa tunnel (seperti ngrok/Cloudflare) atau domain publik hasil deploy.\n\nTetap lanjutkan mendaftarkan URL ini?'
-      );
-      if (!proceed) return;
-    }
-
-    setIsRegisteringWebhook(true);
-    setRegisterWebhookResult(null);
-    try {
-      const { data: { session: authSession } } = await supabase.auth.getSession();
-      const response = await fetch('/api/watbiz', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authSession?.access_token}` },
-        body: JSON.stringify({
-          action: 'register-webhook',
-          token: localCompany.watbizToken,
-          webhookUrl: targetUrl
-        }),
-      });
-      const result = await response.json();
-      if (response.ok && result.ok) {
-        localStorage.setItem('kasir_watbiz_webhook_url', targetUrl);
-        setRegisteredWebhookUrl(targetUrl);
-        setRegisterWebhookResult({
-          success: true,
-          message: `Webhook berhasil didaftarkan ke Watbiz API! (${targetUrl})`,
-          detail: typeof result.body === 'string' ? result.body : JSON.stringify(result.body)
-        });
-      } else {
-        setRegisterWebhookResult({
-          success: false,
-          message: result.error || result.body?.message || 'Watbiz menolak pendaftaran webhook.',
-          detail: JSON.stringify(result.body || result)
-        });
-      }
-      loadWatbizLogs();
-    } catch (err) {
-      setRegisterWebhookResult({ success: false, message: 'Gagal menghubungi server: ' + err.message });
-    }
-    setIsRegisteringWebhook(false);
+    setIsTestingWhatsapp(false);
   };
 
   // Uji Simulasi Webhook Lokal (Auto-payment test langsung dari localhost tanpa tunnel)
@@ -414,7 +311,7 @@ const Settings = ({
         type: simType === 'photo' ? 'image' : 'text',
       };
 
-      const response = await fetch('/api/watbiz', {
+      const response = await fetch('/api/whatsapp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -455,7 +352,7 @@ const Settings = ({
           detail: typeof result === 'object' ? JSON.stringify(result) : String(result),
         });
       }
-      loadWatbizLogs();
+      loadWhatsappLogs();
     } catch (err) {
       setSimResult({ success: false, message: 'Gagal menghubungi server lokal: ' + err.message });
     } finally {
@@ -1185,23 +1082,23 @@ const Settings = ({
         </>
         )}
 
-        {(isSuper || can('whatsapp.logs')) && activeTab === 'watbiz' && (
+        {(isSuper || can('whatsapp.logs')) && activeTab === 'whatsapp' && (
         <div>
           <h2 className="text-xs font-black text-gray-400 uppercase tracking-[0.2em] mb-3 ml-1 flex items-center gap-1.5">
-            <MessageCircle size={14} className="text-emerald-600" /> Integrasi WhatsApp (Watbiz)
+            <MessageCircle size={14} className="text-emerald-600" /> Integrasi WhatsApp (via Aplikasi Monitoring)
           </h2>
           <div className="bg-white p-5 rounded-xl border border-gray-100 shadow-sm space-y-4">
             {isSuper && (<>
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div>
                 <p className="text-sm font-bold text-gray-800">Aktifkan Integrasi WhatsApp</p>
-                <p className="text-xs text-gray-400">Dipakai untuk kirim reminder tagihan / invoice lewat Watbiz</p>
+                <p className="text-xs text-gray-400">Kirim reminder tagihan / invoice lewat gateway WhatsApp di aplikasi Monitoring (NOC)</p>
               </div>
               <ToggleSwitch
-                label="Integrasi Watbiz"
-                checked={localCompany.watbizEnabled || false}
+                label="Integrasi WhatsApp"
+                checked={localCompany.whatsappEnabled || false}
                 onChange={(checked) => {
-                  const updated = { ...localCompany, watbizEnabled: checked };
+                  const updated = { ...localCompany, whatsappEnabled: checked };
                   setLocalCompany(updated);
                   setCompanyInfo(updated);
                 }}
@@ -1209,9 +1106,22 @@ const Settings = ({
             </div>
 
             <div>
+              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1 ml-1">URL Aplikasi Monitoring (NOC)</label>
+              <input
+                name="apiMonitoringUrl"
+                value={localCompany.apiMonitoringUrl || ''}
+                onChange={handleLocalChange}
+                onBlur={handleBlur}
+                type="url"
+                placeholder="https://noc.domain-anda.id"
+                className="w-full px-3.5 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none text-sm font-medium focus:border-emerald-500 transition-colors"
+              />
+            </div>
+
+            <div>
               <div className="flex justify-between items-center mb-1 ml-1">
-                <label className="block text-[10px] font-bold text-gray-400 uppercase">Token API Watbiz</label>
-                {localCompany.watbizToken && (
+                <label className="block text-[10px] font-bold text-gray-400 uppercase">API Key Aplikasi Monitoring</label>
+                {localCompany.apiMonitoringKey && (
                   <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md flex items-center gap-1">
                     <ShieldCheck size={12} /> Terpasang
                   </span>
@@ -1222,41 +1132,41 @@ const Settings = ({
                   <Key size={16} />
                 </div>
                 <input
-                  name="watbizToken"
-                  value={localCompany.watbizToken || ''}
+                  name="apiMonitoringKey"
+                  value={localCompany.apiMonitoringKey || ''}
                   onChange={handleLocalChange}
                   onBlur={handleBlur}
-                  type={showWatbizToken ? 'text' : 'password'}
-                  placeholder="Token dari dashboard app.watbiz.com"
+                  type={showWhatsappToken ? 'text' : 'password'}
+                  placeholder="noc_... (menu API Key di aplikasi Monitoring)"
                   className="w-full pl-9 pr-10 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none text-sm font-medium focus:border-emerald-500 transition-colors"
                 />
                 <button
                   type="button"
-                  onClick={() => setShowWatbizToken(!showWatbizToken)}
+                  onClick={() => setShowWhatsappToken(!showWhatsappToken)}
                   className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600"
                 >
-                  {showWatbizToken ? <EyeOff size={18} /> : <Eye size={18} />}
+                  {showWhatsappToken ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
-              <p className="text-[10px] text-gray-400 mt-1.5 ml-1">Ambil dari dashboard Watbiz Anda, lalu tempel di sini. Tersimpan otomatis saat pindah kolom.</p>
+              <p className="text-[10px] text-gray-400 mt-1.5 ml-1">Buat key akses <strong>Baca + tulis</strong> dari akun ber-izin <code>billing:manage</code> di menu API Key aplikasi Monitoring. Key ini sama dengan di tab E-Billing. Tersimpan otomatis saat pindah kolom.</p>
             </div>
 
             <div className="pt-2 border-t border-gray-100">
               <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5 ml-1">Nomor WhatsApp Tujuan Tes</label>
               <input
-                value={watbizTestNumber}
-                onChange={(e) => setWatbizTestNumber(e.target.value)}
+                value={whatsappTestNumber}
+                onChange={(e) => setWhatsappTestNumber(e.target.value)}
                 type="text"
                 placeholder="Contoh: 628123456789 (nomor Anda sendiri)"
                 className="w-full px-3.5 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none text-sm font-medium mb-2"
               />
               <button
                 type="button"
-                onClick={handleTestWatbiz}
-                disabled={isTestingWatbiz}
+                onClick={handleTestWhatsapp}
+                disabled={isTestingWhatsapp}
                 className="w-full py-3 px-4 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 border border-emerald-100"
               >
-                {isTestingWatbiz ? (
+                {isTestingWhatsapp ? (
                   <>
                     <span className="w-4 h-4 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin"></span>
                     Mengirim Pesan Tes...
@@ -1268,153 +1178,28 @@ const Settings = ({
                 )}
               </button>
 
-              {watbizTestResult && (
-                <div className={`mt-3 p-3.5 rounded-xl text-xs font-medium space-y-1.5 ${watbizTestResult.success ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'}`}>
+              {whatsappTestResult && (
+                <div className={`mt-3 p-3.5 rounded-xl text-xs font-medium space-y-1.5 ${whatsappTestResult.success ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'}`}>
                   <div className="flex items-center gap-2 font-bold">
-                    {watbizTestResult.success ? <CheckCircle2 size={16} className="shrink-0 text-emerald-600" /> : <XCircle size={16} className="shrink-0 text-red-600" />}
-                    <span>{watbizTestResult.message}</span>
+                    {whatsappTestResult.success ? <CheckCircle2 size={16} className="shrink-0 text-emerald-600" /> : <XCircle size={16} className="shrink-0 text-red-600" />}
+                    <span>{whatsappTestResult.message}</span>
                   </div>
-                  {watbizTestResult.detail && <p className="text-[10px] opacity-70 pl-6 truncate">{watbizTestResult.detail}</p>}
+                  {whatsappTestResult.detail && <p className="text-[10px] opacity-70 pl-6 truncate">{whatsappTestResult.detail}</p>}
                 </div>
               )}
             </div>
 
-            {/* Webhook Integrasi Watbiz */}
+            {/* Pesan masuk: ditarik dari inbox Hermes di aplikasi Monitoring */}
             <div className="pt-3 border-t border-gray-100 space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="block text-[10px] font-bold text-gray-500 uppercase flex items-center gap-1.5">
-                  <Webhook size={13} className="text-emerald-600" />
-                  <span>Webhook URL (Auto-Payment & Auto-Konfirmasi)</span>
-                </label>
-                {isLocalhost ? (
-                  <span className="text-[9px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                    ⚠️ Mode Lokal (Localhost)
-                  </span>
-                ) : (
-                  <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">
-                    🌐 Domain Publik Aktif
-                  </span>
-                )}
-              </div>
-
-              {/* Status URL Webhook yang Terdaftar di Server Watbiz */}
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase shrink-0">Status di Watbiz:</span>
-                  {isLoadingWebhookStatus ? (
-                    <span className="text-[10px] text-slate-500 flex items-center gap-1">
-                      <RefreshCw size={11} className="animate-spin text-blue-600 shrink-0" />
-                      <span>Memeriksa server Watbiz...</span>
-                    </span>
-                  ) : registeredWebhookUrl ? (
-                    <span className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 truncate flex items-center gap-1">
-                      <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
-                      <span className="truncate" title={registeredWebhookUrl}>Terdaftar: {registeredWebhookUrl}</span>
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 flex items-center gap-1">
-                      <AlertTriangle size={12} className="text-amber-600 shrink-0" />
-                      <span>Belum terdaftar di Watbiz</span>
-                    </span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={fetchRegisteredWebhook}
-                  disabled={isLoadingWebhookStatus}
-                  className="shrink-0 p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-lg transition-colors"
-                  title="Cek ulang status webhook dari Watbiz"
-                >
-                  <RefreshCw size={12} className={isLoadingWebhookStatus ? 'animate-spin' : ''} />
-                </button>
-              </div>
-
-
-              <div className="space-y-1">
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={webhookUrlInput}
-                    onChange={(e) => {
-                      setWebhookUrlDraft(e.target.value);
-                      localStorage.setItem('kasir_watbiz_webhook_url', e.target.value);
-                    }}
-                    placeholder="https://domain-anda.vercel.app/api/watbiz"
-                    className="flex-1 bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono text-gray-800 focus:border-emerald-500 outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(webhookUrlInput || defaultWebhookUrl);
-                      setCopiedWebhook(true);
-                      setTimeout(() => setCopiedWebhook(false), 2000);
-                    }}
-                    className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1 shrink-0"
-                  >
-                    {copiedWebhook ? <Check size={14} /> : <Copy size={14} />}
-                    <span>{copiedWebhook ? 'Tersalin' : 'Salin'}</span>
-                  </button>
-                </div>
-
-                {webhookUrlInput !== defaultWebhookUrl && defaultWebhookUrl && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWebhookUrlDraft(defaultWebhookUrl);
-                      localStorage.setItem('kasir_watbiz_webhook_url', defaultWebhookUrl);
-                    }}
-                    className="text-[10px] text-blue-600 hover:underline font-bold flex items-center gap-1 ml-1"
-                  >
-                    <span>↺ Pasang domain aktif ini ({defaultWebhookUrl})</span>
-                  </button>
-                )}
-              </div>
-
-              {isLocalhost && (
-                <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-[11px] text-amber-900 space-y-1">
-                  <p className="font-bold flex items-center gap-1">
-                    <span>⚠️ Informasi Menjalankan di Lokal:</span>
-                  </p>
-                  <p className="leading-relaxed text-[10px]">
-                    Server Watbiz di internet <strong>tidak bisa mengirim pesan ke localhost secara langsung</strong>. Agar webhook berfungsi:
-                  </p>
-                  <ul className="list-disc pl-4 text-[10px] space-y-0.5">
-                    <li>Saat di lokal, Anda bisa menggunakan tunnel seperti <strong>ngrok</strong> (masukkan URL ngrok di atas).</li>
-                    <li>Setelah <strong>deploy ke Vercel</strong>, buka aplikasi di URL Vercel Anda, dan klik tombol daftar di bawah. URL akan <strong>otomatis berganti ke domain Vercel Anda</strong>!</li>
-                  </ul>
-                </div>
-              )}
-
-              <div className="pt-0.5">
-                <button
-                  type="button"
-                  onClick={handleRegisterWebhook}
-                  disabled={isRegisteringWebhook}
-                  className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 shadow-sm"
-                >
-                  {isRegisteringWebhook ? (
-                    <>
-                      <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
-                      <span>Mendaftarkan Webhook ke Watbiz Server...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Webhook size={14} />
-                      <span>Daftarkan Webhook Otomatis ke Watbiz API</span>
-                    </>
-                  )}
-                </button>
-
-                {registerWebhookResult && (
-                  <div className={`mt-2 p-3 rounded-xl text-xs font-medium space-y-1 ${registerWebhookResult.success ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'}`}>
-                    <div className="flex items-center gap-2 font-bold">
-                      {registerWebhookResult.success ? <CheckCircle2 size={15} className="shrink-0 text-emerald-600" /> : <XCircle size={15} className="shrink-0 text-red-600" />}
-                      <span>{registerWebhookResult.message}</span>
-                    </div>
-                    {registerWebhookResult.detail && <p className="text-[10px] opacity-75 pl-5 truncate font-mono">{registerWebhookResult.detail}</p>}
-                  </div>
-                )}
-              </div>
+              <label className="block text-[10px] font-bold text-gray-500 uppercase flex items-center gap-1.5">
+                <Webhook size={13} className="text-emerald-600" />
+                <span>Pesan Masuk (Auto-Payment & Auto-Konfirmasi)</span>
+              </label>
+              <p className="text-[10px] text-gray-500 leading-relaxed ml-1">
+                Pesan pelanggan ke nomor WhatsApp Hermes ditarik otomatis tiap 30 detik selama aplikasi KAsir terbuka.
+                Foto bukti transfer dari nomor terdaftar langsung dicatat LUNAS. Percakapan biasa tetap dijawab bot Hermes,
+                KAsir hanya membalas konfirmasi pembayaran. Di Hermes wajib <code>NOC_KASIR=on</code>.
+              </p>
 
               {/* Simulator Webhook Lokal (Auto-Payment & Auto-Konfirmasi) */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
@@ -1597,7 +1382,7 @@ const Settings = ({
                   <span>💡 Otomasi Webhook Aktif:</span>
                 </p>
                 <p className="leading-relaxed text-emerald-800 text-[11px]">
-                  Pasang URL webhook di atas pada menu <strong>Webhook</strong> di dashboard Watbiz Anda:
+                  Setelah URL di atas dipasang sebagai <code>WHATSAPP_FORWARD_URL</code> di aplikasi Monitoring:
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10px] text-emerald-900 pt-1">
                   <div className="bg-white/80 p-2 rounded-lg border border-emerald-100">
@@ -1647,7 +1432,7 @@ const Settings = ({
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => loadWatbizLogs(true)}
+                    onClick={() => loadWhatsappLogs(true)}
                     disabled={isLoadingLogs}
                     className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50"
                     title="Segarkan data log WhatsApp"
@@ -1656,13 +1441,13 @@ const Settings = ({
                     <span>Segarkan</span>
                   </button>
 
-                  {isSuper && watbizLogs.length > 0 && (
+                  {isSuper && whatsappLogs.length > 0 && (
                     <button
                       type="button"
                       onClick={async () => {
                         if (!window.confirm('Bersihkan semua riwayat pesan & log WhatsApp?')) return;
-                        await supabase.from('watbiz_logs').delete().neq('id', 0);
-                        loadWatbizLogs(true);
+                        await supabase.from('whatsapp_logs').delete().neq('id', 0);
+                        loadWhatsappLogs(true);
                       }}
                       className="px-2.5 py-1.5 text-[11px] font-bold text-red-600 hover:bg-red-50 rounded-lg transition-colors flex items-center gap-1"
                     >
@@ -1674,7 +1459,7 @@ const Settings = ({
               </div>
 
               {/* Filter Tabs Log */}
-              {watbizLogs.length > 0 && (
+              {whatsappLogs.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-xs pt-1">
                   <button
                     type="button"
@@ -1685,7 +1470,7 @@ const Settings = ({
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
                   >
-                    Semua ({watbizLogs.length})
+                    Semua ({whatsappLogs.length})
                   </button>
                   <button
                     type="button"
@@ -1696,7 +1481,7 @@ const Settings = ({
                         : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
                     }`}
                   >
-                    <span>📸 Foto Bukti ({watbizLogs.filter((l) => l.kind === 'inbound_proof' || Boolean(parseLogDetail(l.response_detail).mediaUrl)).length})</span>
+                    <span>📸 Foto Bukti ({whatsappLogs.filter((l) => l.kind === 'inbound_proof' || Boolean(parseLogDetail(l.response_detail).mediaUrl)).length})</span>
                   </button>
                   <button
                     type="button"
@@ -1707,7 +1492,7 @@ const Settings = ({
                         : 'bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200'
                     }`}
                   >
-                    <span>⚡ Auto-Payment ({watbizLogs.filter((l) => l.kind === 'auto_payment').length})</span>
+                    <span>⚡ Auto-Payment ({whatsappLogs.filter((l) => l.kind === 'auto_payment').length})</span>
                   </button>
                   <button
                     type="button"
@@ -1718,7 +1503,7 @@ const Settings = ({
                         : 'bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200'
                     }`}
                   >
-                    <span>🧾 Struk Transaksi ({watbizLogs.filter((l) => l.kind === 'invoice').length})</span>
+                    <span>🧾 Struk Transaksi ({whatsappLogs.filter((l) => l.kind === 'invoice').length})</span>
                   </button>
                   <button
                     type="button"
@@ -1729,7 +1514,7 @@ const Settings = ({
                         : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200'
                     }`}
                   >
-                    <span>🛡️ Minta Foto ({watbizLogs.filter((l) => l.kind === 'inbound_request_proof').length})</span>
+                    <span>🛡️ Minta Foto ({whatsappLogs.filter((l) => l.kind === 'inbound_request_proof').length})</span>
                   </button>
                   <button
                     type="button"
@@ -1740,15 +1525,15 @@ const Settings = ({
                         : 'bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200'
                     }`}
                   >
-                    <span>⚠️ Perlu Verifikasi ({watbizLogs.filter((l) => l.kind === 'inbound_manual_review').length})</span>
+                    <span>⚠️ Perlu Verifikasi ({whatsappLogs.filter((l) => l.kind === 'inbound_manual_review').length})</span>
                   </button>
                 </div>
               )}
 
               {/* Daftar Log WhatsApp */}
-              {watbizLogs.length > 0 ? (
+              {whatsappLogs.length > 0 ? (
                 <div className="space-y-3 max-h-[550px] overflow-y-auto pr-1">
-                  {watbizLogs
+                  {whatsappLogs
                     .filter((log) => {
                       const detail = parseLogDetail(log.response_detail);
                       const hasMedia = log.kind === 'inbound_proof' || Boolean(detail.mediaUrl);
@@ -1935,7 +1720,7 @@ const Settings = ({
                                 </label>
                               </div>
                               <p className="text-[11px] text-amber-800 leading-snug">
-                                Pelanggan telah mengirim foto bukti pembayaran ke nomor WhatsApp Anda. Karena gateway Watbiz hanya mengirimkan notifikasi tanpa file gambar fisik, silakan klik <strong>Unggah Foto Asli dari WA</strong> untuk melampirkan file foto yang Anda terima di WhatsApp agar tersimpan permanen di database transaksi.
+                                Pelanggan telah mengirim foto bukti pembayaran ke nomor WhatsApp Anda. Bila gateway WhatsApp hanya mengirimkan notifikasi tanpa file gambar fisik, silakan klik <strong>Unggah Foto Asli dari WA</strong> untuk melampirkan file foto yang Anda terima di WhatsApp agar tersimpan permanen di database transaksi.
                               </p>
                             </div>
                           )}

@@ -31,3 +31,4 @@ dist-ssr
 # Tool-local config/state (ruflo/claude-flow), not project code
 .claude/
 .claude-flow/
+.omc/

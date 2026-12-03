@@ -65,10 +65,10 @@ const RunsnetProofModal = ({ transaction, runsnetStatus, session, onClose, onRec
       await callApi('/api/runsnet/save-proof', { transactionId: transaction.id, image: draft });
       setProof({ image: draft, created_at: new Date().toISOString(), uploaded_by_name: session?.profile?.full_name || null });
       
-      // Sinkronkan juga ke watbiz_logs jika ada log terkait
+      // Sinkronkan juga ke whatsapp_logs jika ada log terkait
       try {
         const { data: matchedLogs } = await supabase
-          .from('watbiz_logs')
+          .from('whatsapp_logs')
           .select('id, response_detail')
           .or('kind.eq.inbound_proof,kind.eq.auto_payment')
           .order('created_at', { ascending: false })
@@ -80,7 +80,7 @@ const RunsnetProofModal = ({ transaction, runsnetStatus, session, onClose, onRec
               if (d?.transactionId === transaction.id || (transaction.customerName && d?.customerName === transaction.customerName)) {
                 d.mediaUrl = draft;
                 d.needsPhotoAttachment = false;
-                await supabase.from('watbiz_logs').update({ response_detail: JSON.stringify(d) }).eq('id', l.id);
+                await supabase.from('whatsapp_logs').update({ response_detail: JSON.stringify(d) }).eq('id', l.id);
                 break;
               }
             } catch { /* diabaikan: best-effort */ }

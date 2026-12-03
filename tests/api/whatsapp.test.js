@@ -10,11 +10,12 @@ vi.mock('../../api/_lib/supabaseAdmin.js', () => ({
   getServiceClient: vi.fn(),
 }));
 
-vi.mock('../../api/_lib/watbizClient.js', () => ({
-  sendWatbizMessage: vi.fn(),
-  sendWatbizMedia: vi.fn(),
-  registerWatbizWebhook: vi.fn(),
-  getWatbizProfile: vi.fn(),
+vi.mock('../../api/_lib/nocWhatsappClient.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  sendWaMessage: vi.fn(),
+  loadWaConfig: vi.fn(),
+  fetchWaInbox: vi.fn(),
+  fetchWaInboxMedia: vi.fn(),
 }));
 
 vi.mock('../../api/_lib/paymentSync.js', () => ({
@@ -23,10 +24,10 @@ vi.mock('../../api/_lib/paymentSync.js', () => ({
 
 import { verifySuperadmin, verifyStaff } from '../../api/_lib/verifySuperadmin.js';
 import { getServiceClient } from '../../api/_lib/supabaseAdmin.js';
-import { sendWatbizMessage, registerWatbizWebhook, getWatbizProfile } from '../../api/_lib/watbizClient.js';
+import { sendWaMessage, loadWaConfig, fetchWaInbox, fetchWaInboxMedia } from '../../api/_lib/nocWhatsappClient.js';
 
 import { syncPayment } from '../../api/_lib/paymentSync.js';
-import handler from '../../api/watbiz/index.js';
+import handler from '../../api/whatsapp/index.js';
 
 const makeRes = () => {
   const res = { statusCode: null, body: null };
@@ -35,9 +36,10 @@ const makeRes = () => {
   return res;
 };
 
-describe('Watbiz Dispatcher API (/api/watbiz)', () => {
+describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    loadWaConfig.mockResolvedValue({ url: 'https://noc.test', apiKey: 'noc_saved', enabled: true });
   });
 
   it('handles GET health check / verification', async () => {
@@ -45,7 +47,7 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
     await handler({ method: 'GET' }, res);
     expect(res.statusCode).toBe(200);
     expect(res.body.ok).toBe(true);
-    expect(res.body.service).toBe('kasir-watbiz-dispatcher');
+    expect(res.body.service).toBe('kasir-whatsapp-dispatcher');
   });
 
   it('rejects unsupported methods (PUT, DELETE, etc)', async () => {
@@ -62,14 +64,16 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
       expect(res.statusCode).toBe(401);
     });
 
-    it('requires token and recipient phone', async () => {
+    it('requires Monitoring config and recipient phone', async () => {
       verifySuperadmin.mockResolvedValue({ adminClient: { from: () => ({ insert: vi.fn() }) } });
+      loadWaConfig.mockResolvedValueOnce({ url: '', apiKey: '', enabled: true });
       const res1 = makeRes();
-      await handler({ method: 'POST', body: { action: 'ping', token: '' } }, res1);
+      await handler({ method: 'POST', body: { action: 'ping', to: '0812' } }, res1);
       expect(res1.statusCode).toBe(400);
+      expect(sendWaMessage).not.toHaveBeenCalled();
 
       const res2 = makeRes();
-      await handler({ method: 'POST', body: { action: 'ping', token: 'valid-token', to: '' } }, res2);
+      await handler({ method: 'POST', body: { action: 'ping', to: '' } }, res2);
       expect(res2.statusCode).toBe(400);
     });
 
@@ -78,157 +82,26 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
       verifySuperadmin.mockResolvedValue({
         adminClient: { from: () => ({ insert: mockInsert }) }
       });
-      sendWatbizMessage.mockResolvedValue({ ok: true, status: 200, body: { success: true } });
+      sendWaMessage.mockResolvedValue({ ok: true, status: 200, body: { success: true } });
 
       const res = makeRes();
       await handler({
         method: 'POST',
         body: {
           action: 'ping',
-          token: 'token-123',
+          url: 'https://noc.form',
+          apiKey: 'noc_form',
           to: '08123456789',
           senderName: 'Super Admin'
         }
       }, res);
 
       expect(res.statusCode).toBe(200);
-      expect(sendWatbizMessage).toHaveBeenCalledWith('token-123', {
+      expect(sendWaMessage).toHaveBeenCalledWith({ url: 'https://noc.form', apiKey: 'noc_form' }, {
         number: '628123456789',
-        message: expect.stringContaining('Tes koneksi Watbiz')
+        message: expect.stringContaining('Tes koneksi WhatsApp')
       });
       expect(mockInsert).toHaveBeenCalled();
-    });
-  });
-
-  describe('Action: register-webhook', () => {
-    it('requires superadmin authentication', async () => {
-      verifySuperadmin.mockResolvedValue({ error: { status: 401, message: 'Unauthorized' } });
-      const res = makeRes();
-      await handler({ method: 'POST', body: { action: 'register-webhook' } }, res);
-      expect(res.statusCode).toBe(401);
-    });
-
-    it('requires token and webhookUrl', async () => {
-      verifySuperadmin.mockResolvedValue({
-        adminClient: {
-          from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null }) }) }) })
-        }
-      });
-      const res1 = makeRes();
-      await handler({ method: 'POST', body: { action: 'register-webhook', token: '' } }, res1);
-      expect(res1.statusCode).toBe(400);
-
-      const res2 = makeRes();
-      await handler({ method: 'POST', body: { action: 'register-webhook', token: 'token-123', webhookUrl: '' } }, res2);
-      expect(res2.statusCode).toBe(400);
-    });
-
-    it('registers webhook URL via Watbiz API v2 and records log', async () => {
-      const mockInsert = vi.fn().mockResolvedValue({ error: null });
-      verifySuperadmin.mockResolvedValue({
-        adminClient: { from: () => ({ insert: mockInsert }) }
-      });
-      registerWatbizWebhook.mockResolvedValue({ ok: true, status: 200, body: { status: 'success' } });
-
-      const res = makeRes();
-      await handler({
-        method: 'POST',
-        body: {
-          action: 'register-webhook',
-          token: '51dad347-d267-4254-9858-3e3b19c76c53',
-          webhookUrl: 'https://kasir-psi.vercel.app/api/watbiz'
-        }
-      }, res);
-
-      expect(res.statusCode).toBe(200);
-      expect(registerWatbizWebhook).toHaveBeenCalledWith('51dad347-d267-4254-9858-3e3b19c76c53', 'https://kasir-psi.vercel.app/api/watbiz');
-      expect(mockInsert).toHaveBeenCalledWith(expect.objectContaining({
-        phone_number: 'WEBHOOK_CONFIG',
-        status: 'success'
-      }));
-    });
-  });
-
-  describe('Action: register-webhook (secret)', () => {
-    afterEach(() => {
-      delete process.env.WATBIZ_WEBHOOK_SECRET;
-    });
-
-    it('appends the webhook secret to the registered URL but never logs it', async () => {
-      process.env.WATBIZ_WEBHOOK_SECRET = 'rahasia-123';
-      const mockInsert = vi.fn().mockResolvedValue({ error: null });
-      verifySuperadmin.mockResolvedValue({ adminClient: { from: () => ({ insert: mockInsert }) } });
-      registerWatbizWebhook.mockResolvedValue({
-        ok: true,
-        status: 200,
-        body: { status: 'success', webhook_url: 'https://app.example/api/watbiz?secret=rahasia-123' }
-      });
-
-      const res = makeRes();
-      await handler({
-        method: 'POST',
-        body: { action: 'register-webhook', token: 'tok', webhookUrl: 'https://app.example/api/watbiz' }
-      }, res);
-
-      expect(registerWatbizWebhook).toHaveBeenCalledWith('tok', 'https://app.example/api/watbiz?secret=rahasia-123');
-      const logged = mockInsert.mock.calls[0][0];
-      expect(JSON.stringify(logged)).not.toContain('rahasia-123');
-      expect(JSON.stringify(res.body)).not.toContain('rahasia-123');
-    });
-
-    it('hides the secret from get-webhook output', async () => {
-      process.env.WATBIZ_WEBHOOK_SECRET = 'rahasia-123';
-      verifyStaff.mockResolvedValue({
-        adminClient: {
-          from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { watbiz_token: 'tok' } }) }) }) })
-        }
-      });
-      getWatbizProfile.mockResolvedValue({
-        ok: true,
-        status: 200,
-        body: { data: { webhook_url: 'https://app.example/api/watbiz?secret=rahasia-123' } }
-      });
-
-      const res = makeRes();
-      await handler({ method: 'POST', body: { action: 'get-webhook' } }, res);
-      expect(res.body.webhookUrl).toBe('https://app.example/api/watbiz?secret=***');
-      expect(JSON.stringify(res.body)).not.toContain('rahasia-123');
-    });
-  });
-
-  describe('Action: get-webhook', () => {
-    it('requires staff authentication', async () => {
-      verifyStaff.mockResolvedValue({ error: { status: 401, message: 'Unauthorized' } });
-      const res = makeRes();
-      await handler({ method: 'POST', body: { action: 'get-webhook' } }, res);
-      expect(res.statusCode).toBe(401);
-    });
-
-    it('returns registered webhook url from Watbiz profile', async () => {
-      verifyStaff.mockResolvedValue({
-        adminClient: {
-          from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { watbiz_token: 'token-prof' } }) }) }) })
-        }
-      });
-      getWatbizProfile.mockResolvedValue({
-        ok: true,
-        status: 200,
-        body: {
-          data: {
-            webhook_url: 'https://kasir-psi.vercel.app/api/watbiz',
-            name: 'Device-1',
-            credit: 1500,
-            whatsapp_credit: 988
-          }
-        }
-      });
-
-      const res = makeRes();
-      await handler({ method: 'POST', body: { action: 'get-webhook' } }, res);
-      expect(res.statusCode).toBe(200);
-      expect(res.body.ok).toBe(true);
-      expect(res.body.webhookUrl).toBe('https://kasir-psi.vercel.app/api/watbiz');
-      expect(res.body.credit).toBe(1500);
     });
   });
 
@@ -257,7 +130,7 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
         adminClient: { from: () => ({ insert: mockInsert }) },
         callerId: 'staff-1'
       });
-      sendWatbizMessage.mockResolvedValue({ ok: true, status: 200, body: {} });
+      sendWaMessage.mockResolvedValue({ ok: true, status: 200, body: {} });
 
       const res = makeRes();
       await handler({
@@ -281,13 +154,13 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
           companyInfo: {
             name: 'PT Net Synergy Inovate',
             phone: '0811223344',
-            watbizToken: 'token-abc'
+            token: 'token-dari-klien-diabaikan'
           }
         }
       }, res);
 
       expect(res.statusCode).toBe(200);
-      expect(sendWatbizMessage).toHaveBeenCalledWith('token-abc', {
+      expect(sendWaMessage).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'noc_saved' }), {
         number: '6281234567890',
         message: expect.stringContaining('*BUKTI PEMBAYARAN RESMI*')
       });
@@ -301,7 +174,7 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
       verifyStaff.mockResolvedValue({
         adminClient: { from: () => ({ insert: mockInsert }) }
       });
-      sendWatbizMessage.mockResolvedValue({ ok: true, status: 200, body: {} });
+      sendWaMessage.mockResolvedValue({ ok: true, status: 200, body: {} });
 
       const res = makeRes();
       await handler({
@@ -318,13 +191,13 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
           daysLeft: 2,
           companyInfo: {
             name: 'PT Net Synergy Inovate',
-            watbizToken: 'token-abc'
+            token: 'token-abc'
           }
         }
       }, res);
 
       expect(res.statusCode).toBe(200);
-      expect(sendWatbizMessage).toHaveBeenCalledWith('token-abc', {
+      expect(sendWaMessage).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'noc_saved' }), {
         number: '6281987654321',
         message: expect.stringMatching(/PEMUTUSAN KONEKSI \/ ISOLIR OTOMATIS/i)
       });
@@ -337,7 +210,7 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
       verifyStaff.mockResolvedValue({
         adminClient: { from: () => ({ insert: mockInsert }) }
       });
-      sendWatbizMessage
+      sendWaMessage
         .mockResolvedValueOnce({ ok: true })
         .mockResolvedValueOnce({ ok: false, body: { error: 'Failed' } });
 
@@ -351,7 +224,7 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
             { name: 'Cust 2', phone: '0822222222', due_date: 25 },
             { name: 'Cust 3', phone: '' } // skipped because no phone
           ],
-          companyInfo: { watbizToken: 'token-batch' }
+          companyInfo: {}
         }
       }, res);
 
@@ -364,20 +237,20 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
 
   describe('Inbound Webhook (Auto-Payment & Auto-Konfirmasi)', () => {
     beforeEach(() => {
-      process.env.WATBIZ_WEBHOOK_SECRET = 'test-secret';
+      process.env.WHATSAPP_WEBHOOK_SECRET = 'test-secret';
     });
 
     afterEach(() => {
-      delete process.env.WATBIZ_WEBHOOK_SECRET;
+      delete process.env.WHATSAPP_WEBHOOK_SECRET;
     });
 
     it('rejects webhook with missing or wrong secret and never touches the database', async () => {
       const res1 = makeRes();
-      await handler({ method: 'POST', url: '/api/watbiz/webhook', body: { from: '6281234567890', type: 'image', media_url: 'https://x/y.jpg' } }, res1);
+      await handler({ method: 'POST', url: '/api/whatsapp/webhook', body: { from: '6281234567890', type: 'image', media_url: 'https://x/y.jpg' } }, res1);
       expect(res1.statusCode).toBe(401);
 
       const res2 = makeRes();
-      await handler({ method: 'POST', url: '/api/watbiz/webhook?secret=salah', body: { from: '6281234567890', type: 'image', media_url: 'https://x/y.jpg' } }, res2);
+      await handler({ method: 'POST', url: '/api/whatsapp/webhook?secret=salah', body: { from: '6281234567890', type: 'image', media_url: 'https://x/y.jpg' } }, res2);
       expect(res2.statusCode).toBe(401);
 
       expect(getServiceClient).not.toHaveBeenCalled();
@@ -386,14 +259,14 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
     it('accepts secret via x-webhook-secret header', async () => {
       getServiceClient.mockReturnValue({ from: () => ({ insert: vi.fn().mockResolvedValue({ error: null }) }) });
       const res = makeRes();
-      await handler({ method: 'POST', url: '/api/watbiz/webhook', headers: { 'x-webhook-secret': 'test-secret' }, body: { text: 'Halo' } }, res);
+      await handler({ method: 'POST', url: '/api/whatsapp/webhook', headers: { 'x-webhook-secret': 'test-secret' }, body: { text: 'Halo' } }, res);
       expect(res.statusCode).toBe(200);
     });
 
-    it('fails closed with 503 when WATBIZ_WEBHOOK_SECRET is not configured', async () => {
-      delete process.env.WATBIZ_WEBHOOK_SECRET;
+    it('fails closed with 503 when WHATSAPP_WEBHOOK_SECRET is not configured', async () => {
+      delete process.env.WHATSAPP_WEBHOOK_SECRET;
       const res = makeRes();
-      await handler({ method: 'POST', url: '/api/watbiz/webhook?secret=apa-saja', body: { from: '6281234567890', type: 'image' } }, res);
+      await handler({ method: 'POST', url: '/api/whatsapp/webhook?secret=apa-saja', body: { from: '6281234567890', type: 'image' } }, res);
       expect(res.statusCode).toBe(503);
       expect(getServiceClient).not.toHaveBeenCalled();
     });
@@ -404,7 +277,7 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
       const res = makeRes();
       await handler({
         method: 'POST',
-        url: '/api/watbiz/webhook?secret=test-secret',
+        url: '/api/whatsapp/webhook?secret=test-secret',
         body: { text: 'Halo' }
       }, res);
 
@@ -432,10 +305,10 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
         from: (table) => {
           if (table === 'company_settings') {
             return {
-              select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { watbiz_token: 'token-bot', watbiz_enabled: true } }) }) })
+              select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { api_monitoring_url: 'https://noc.test', api_monitoring_key: 'token-bot', whatsapp_enabled: true } }) }) })
             };
           }
-          if (table === 'watbiz_logs') {
+          if (table === 'whatsapp_logs') {
             return { insert: mockInsertLog };
           }
           if (table === 'customers') {
@@ -454,12 +327,12 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
       };
 
       getServiceClient.mockReturnValue(mockAdminClient);
-      sendWatbizMessage.mockResolvedValue({ ok: true, status: 200, body: {} });
+      sendWaMessage.mockResolvedValue({ ok: true, status: 200, body: {} });
 
       const res = makeRes();
       await handler({
         method: 'POST',
-        url: '/api/watbiz/webhook?secret=test-secret',
+        url: '/api/whatsapp/webhook?secret=test-secret',
         body: {
           from: '6281234567890',
           text: 'Halo admin kasir, saya sudah transfer tagihan internet'
@@ -476,7 +349,7 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
       expect(mockUpdateCust).not.toHaveBeenCalled();
 
       // Memastikan pesan minta foto bukti transfer dikirim via WhatsApp
-      expect(sendWatbizMessage).toHaveBeenCalledWith('token-bot', {
+      expect(sendWaMessage).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'token-bot' }), {
         number: '6281234567890',
         message: expect.stringMatching(/FOTO STRUK TRANSFER/i)
       });
@@ -503,10 +376,10 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
         from: (table) => {
           if (table === 'company_settings') {
             return {
-              select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { watbiz_token: 'token-bot', watbiz_enabled: true } }) }) })
+              select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { api_monitoring_url: 'https://noc.test', api_monitoring_key: 'token-bot', whatsapp_enabled: true } }) }) })
             };
           }
-          if (table === 'watbiz_logs') {
+          if (table === 'whatsapp_logs') {
             return { insert: mockInsertLog };
           }
           if (table === 'customers') {
@@ -537,12 +410,12 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
       };
 
       getServiceClient.mockReturnValue(mockAdminClient);
-      sendWatbizMessage.mockResolvedValue({ ok: true, status: 200, body: {} });
+      sendWaMessage.mockResolvedValue({ ok: true, status: 200, body: {} });
 
       const res = makeRes();
       await handler({
         method: 'POST',
-        url: '/api/watbiz/webhook?secret=test-secret',
+        url: '/api/whatsapp/webhook?secret=test-secret',
         body: {
           from: '6281234567890',
           type: 'image',
@@ -576,7 +449,7 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
       expect(syncPayment).toHaveBeenCalled();
 
       // Memastikan balasan konfirmasi resmi terkirim via WhatsApp
-      expect(sendWatbizMessage).toHaveBeenCalledWith('token-bot', {
+      expect(sendWaMessage).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'token-bot' }), {
         number: '6281234567890',
         message: expect.stringMatching(/PEMBAYARAN OTOMATIS DIVERIFIKASI/i)
       });
@@ -603,10 +476,10 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
         from: (table) => {
           if (table === 'company_settings') {
             return {
-              select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { watbiz_token: 'token-bot', watbiz_enabled: true } }) }) })
+              select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { api_monitoring_url: 'https://noc.test', api_monitoring_key: 'token-bot', whatsapp_enabled: true } }) }) })
             };
           }
-          if (table === 'watbiz_logs') {
+          if (table === 'whatsapp_logs') {
             return { insert: mockInsertLog };
           }
           if (table === 'customers') {
@@ -635,12 +508,12 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
       };
 
       getServiceClient.mockReturnValue(mockAdminClient);
-      sendWatbizMessage.mockResolvedValue({ ok: true, status: 200, body: {} });
+      sendWaMessage.mockResolvedValue({ ok: true, status: 200, body: {} });
 
       const res = makeRes();
       await handler({
         method: 'POST',
-        url: '/api/watbiz/webhook?secret=test-secret',
+        url: '/api/whatsapp/webhook?secret=test-secret',
         body: {
           device: '9884_IQOO_Z10',
           from: '156191435051118@lid',
@@ -662,7 +535,7 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
       expect(mockUpdateCust).not.toHaveBeenCalled();
       expect(mockInsertProof).not.toHaveBeenCalled();
       expect(syncPayment).not.toHaveBeenCalled();
-      expect(sendWatbizMessage).not.toHaveBeenCalled();
+      expect(sendWaMessage).not.toHaveBeenCalled();
 
       // Admin melihat entri "perlu verifikasi manual" di log
       expect(mockInsertLog).toHaveBeenCalledWith(expect.objectContaining({
@@ -672,4 +545,82 @@ describe('Watbiz Dispatcher API (/api/watbiz)', () => {
     });
   });
 
+
+  describe('Action: poll-inbox (inbox Hermes di NOC)', () => {
+    // Mock Supabase minimal: company_settings (kursor + klaim compare-and-set), customers, log.
+    const makeAdmin = ({ cursor, claimOk = true, customers = [] }) => {
+      const claims = [];
+      const settings = { whatsapp_inbox_cursor: cursor, whatsapp_enabled: true, api_monitoring_url: 'https://noc.test', api_monitoring_key: 'noc_x' };
+      const from = (table) => {
+        if (table === 'company_settings') {
+          return {
+            select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: settings }) }) }),
+            update: (vals) => {
+              const filters = [];
+              const chain = {
+                eq: (k, v) => { filters.push([k, v]); return chain; },
+                is: (k, v) => { filters.push([k, v]); return chain; },
+                select: () => { claims.push({ vals, filters }); return Promise.resolve({ data: claimOk ? [{ id: 1 }] : [] }); },
+              };
+              return chain;
+            },
+          };
+        }
+        if (table === 'customers') {
+          return { select: () => ({ ilike: () => Promise.resolve({ data: customers }), then: (r) => r({ data: customers }) }) };
+        }
+        return { insert: vi.fn().mockResolvedValue({ error: null }), update: () => ({ eq: () => Promise.resolve({}) }) };
+      };
+      return { client: { from }, claims };
+    };
+
+    it('pertama kali hanya memasang kursor ke pesan terbaru, tanpa memproses riwayat', async () => {
+      const admin = makeAdmin({ cursor: null });
+      verifyStaff.mockResolvedValue({ adminClient: admin.client });
+      fetchWaInbox
+        .mockResolvedValueOnce({ ok: true, data: [{ id: 1 }, { id: 2 }], next: 2 })
+        .mockResolvedValueOnce({ ok: true, data: [], next: 2 });
+
+      const res = makeRes();
+      await handler({ method: 'POST', body: { action: 'poll-inbox' } }, res);
+
+      expect(res.body).toMatchObject({ ok: true, processed: 0, cursor: 2, baseline: true });
+      expect(admin.claims).toEqual([{ vals: { whatsapp_inbox_cursor: 2 }, filters: [['id', 1], ['whatsapp_inbox_cursor', null]] }]);
+      expect(sendWaMessage).not.toHaveBeenCalled();
+    });
+
+    it('memproses pesan baru tanpa membalas obrolan (bot Hermes yang menjawab)', async () => {
+      const admin = makeAdmin({ cursor: 5 });
+      verifyStaff.mockResolvedValue({ adminClient: admin.client });
+      fetchWaInbox.mockResolvedValueOnce({ ok: true, data: [{ id: 6, phone: '6289999999999', name: 'Tamu', text: 'halo', hasMedia: false }], next: 6 });
+
+      const res = makeRes();
+      await handler({ method: 'POST', body: { action: 'poll-inbox' } }, res);
+
+      expect(fetchWaInbox).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'noc_saved' }), 5, 10);
+      expect(res.body).toMatchObject({ ok: true, processed: 1, cursor: 6, results: [{ id: 6, status: 'unregistered_customer' }] });
+      expect(admin.claims[0]).toEqual({ vals: { whatsapp_inbox_cursor: 6 }, filters: [['id', 1], ['whatsapp_inbox_cursor', 5]] });
+      expect(sendWaMessage).not.toHaveBeenCalled();
+      expect(fetchWaInboxMedia).not.toHaveBeenCalled();
+    });
+
+    it('berhenti bila pesan sudah diklaim proses lain', async () => {
+      const admin = makeAdmin({ cursor: 5, claimOk: false });
+      verifyStaff.mockResolvedValue({ adminClient: admin.client });
+      fetchWaInbox.mockResolvedValueOnce({ ok: true, data: [{ id: 6, phone: '6281', text: 'x' }], next: 6 });
+
+      const res = makeRes();
+      await handler({ method: 'POST', body: { action: 'poll-inbox' } }, res);
+      expect(res.body).toMatchObject({ ok: true, processed: 0, cursor: 5 });
+    });
+
+    it('tidak menarik apa pun bila WhatsApp belum dikonfigurasi', async () => {
+      verifyStaff.mockResolvedValue({ adminClient: makeAdmin({ cursor: 5 }).client });
+      loadWaConfig.mockResolvedValueOnce({ url: '', apiKey: '', enabled: true });
+      const res = makeRes();
+      await handler({ method: 'POST', body: { action: 'poll-inbox' } }, res);
+      expect(res.body).toMatchObject({ processed: 0, skipped: 'not_configured' });
+      expect(fetchWaInbox).not.toHaveBeenCalled();
+    });
+  });
 });
