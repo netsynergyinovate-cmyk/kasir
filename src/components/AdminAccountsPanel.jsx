@@ -214,7 +214,7 @@ const AdminAccountsPanel = ({ transactions = [], companyInfo = {}, session }) =>
               const customInitials = mapConfig.label || initialsOf(acc.full_name);
 
               const commData = !isSuper
-                ? calculateAdminCommissions(transactions, acc.id, acc.full_name, companyInfo?.adminFee || 10000, access.commissions || [], acc.role, monthKey(new Date()), access.bonuses || [])
+                ? calculateAdminCommissions(transactions, acc.id, acc.full_name, companyInfo?.adminFee || 10000, access.commissions || [], acc.role, monthKey(new Date()), access.bonuses || [], access.no_commission)
                 : null;
 
               return (
