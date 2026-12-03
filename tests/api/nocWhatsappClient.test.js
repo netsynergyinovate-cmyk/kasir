@@ -39,6 +39,8 @@ describe('nocWhatsappClient', () => {
     const receipt = { code: 'INV-1', custName: 'Ani', amount: 1, paidAt: '2026-12-03T00:00:00.000Z' };
     await sendWaMessage(cfg, { number: '6281', message: 'hi', receipt });
     expect(JSON.parse(fetchFn.mock.calls[0][1].body)).toEqual({ to: '6281', text: 'hi', receipt });
+    await sendWaMessage(cfg, { number: '6281', receipt });
+    expect(JSON.parse(fetchFn.mock.calls[1][1].body)).toEqual({ to: '6281', receipt }, 'teks disusun NOC');
   });
 
   it.each([

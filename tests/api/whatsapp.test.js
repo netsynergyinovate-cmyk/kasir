@@ -161,8 +161,10 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
       expect(res.statusCode).toBe(200);
       expect(sendWaMessage).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'noc_saved' }), {
         number: '6281234567890',
-        message: expect.stringContaining('*BUKTI PEMBAYARAN RESMI*'),
         receipt: {
+          kind: 'cashier',
+          cashier: 'Admin Kasir',
+          company: { name: 'PT Net Synergy Inovate', phone: '0811223344' },
           code: 'INV/2026/001',
           custName: 'Budi Santoso',
           custId: 'budi_pppoe',
@@ -403,8 +405,7 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
       // Memastikan balasan konfirmasi resmi terkirim via WhatsApp
       expect(sendWaMessage).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'token-bot' }), {
         number: '6281234567890',
-        message: expect.stringMatching(/PEMBAYARAN OTOMATIS DIVERIFIKASI/i),
-        receipt: expect.objectContaining({ custName: 'Ahmad Fauzi', amount: 200000, method: 'Transfer WA' })
+        receipt: expect.objectContaining({ kind: 'transfer', custName: 'Ahmad Fauzi', amount: 200000, method: 'Transfer WA' })
       });
     });
 
@@ -582,7 +583,7 @@ describe('nocReceipt', () => {
   it('struk dirapikan ke aturan NOC: harga tagihan, pppoe tanpa @domain, kode aman, tanggal ISO', async () => {
     const { nocReceipt } = await import('../../api/whatsapp/index.js');
     expect(nocReceipt({ invoiceNumber: 'INV 01#2', customerName: 'Ani', price: 150000, amountPaid: 200000, date: '2026-12-03T04:42:00Z', paymentMethod: 'Cash' }, { pppoe_id: '0123@net.id' }))
-      .toEqual({ code: 'INV-01-2', custName: 'Ani', custId: '0123', amount: 150000, paidAt: '2026-12-03T04:42:00.000Z', method: 'Cash' });
+      .toEqual({ kind: 'cashier', company: {}, code: 'INV-01-2', custName: 'Ani', custId: '0123', amount: 150000, paidAt: '2026-12-03T04:42:00.000Z', method: 'Cash' });
     expect(nocReceipt({ id: 'trx-1', customer_name: 'Ani', price: 1, date: 'bukan tanggal' }).paidAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(nocReceipt({ invoiceNumber: 'INV-2', customerName: 'Ani', price: 1 }, { custid: '17060001852', pppoe_id: null }).custId).toBe('17060001852');
     expect(nocReceipt({ customerName: 'Ani' })).toBeUndefined();

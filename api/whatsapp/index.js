@@ -11,10 +11,12 @@ import {
 } from '../../src/utils/whatsappTemplates.js';
 import { formatRupiah } from '../../src/utils/format.js';
 
-// Struk lunas untuk aplikasi Monitoring (NOC): NOC menggambar bukti lunas dari data ini dan mengirimnya bersama teks
-// (teks jadi caption gambar = satu pesan), tanpa menunggu RunsNet. Nilai dirapikan ke aturan validasi NOC supaya
-// struk yang aneh tidak membuat teksnya ikut ditolak. undefined = tanpa gambar.
-export function nocReceipt(trx = {}, customer = {}) {
+// Pemicu invoice ke aplikasi Monitoring (NOC): Kasir hanya mengirim data struk; NOC menyusun teks (format template
+// Kasir, kind 'cashier' = bukti pembayaran resmi, 'transfer' = pembayaran otomatis diverifikasi), menggambar bukti
+// lunas, dan mengirim keduanya sebagai satu pesan. Nilai dirapikan ke aturan validasi NOC supaya struk yang aneh
+// tidak membuat pesannya ditolak. undefined = data kurang, kirim teks Kasir saja.
+const clip = (v, max) => String(v || '').trim().slice(0, max);
+export function nocReceipt(trx = {}, customer = {}, { kind = 'cashier', companyInfo = {} } = {}) {
   const code = String(trx.invoiceNumber || trx.invoice_number || trx.id || '').trim().replace(/[^A-Za-z0-9/_.-]/g, '-').slice(0, 40);
   const custName = String(trx.customerName || trx.customer_name || customer?.name || '').trim().slice(0, 80);
   if (!code || !custName) return undefined;
@@ -24,7 +26,12 @@ export function nocReceipt(trx = {}, customer = {}) {
     .split('@')[0].trim().slice(0, 40);
   const packageName = String(trx.packageName || trx.package_name || customer?.package || '').trim().slice(0, 80);
   const method = String(trx.paymentMethod || trx.payment_method || '').trim().slice(0, 40);
+  const company = { name: clip(companyInfo?.name, 120), address: clip(companyInfo?.address, 240), phone: clip(companyInfo?.phone, 40) };
+  const cashier = clip(trx.cashierName || trx.cashier_name, 60);
   return {
+    kind,
+    ...(cashier ? { cashier } : {}),
+    company: Object.fromEntries(Object.entries(company).filter(([, v]) => v)),
     code,
     custName,
     ...(custId ? { custId } : {}),
@@ -606,11 +613,8 @@ async function handleInbound(body, res) {
   if (whatsappEnabled && effectivePhone) {
     const confirmMsg = formatAutoPaymentConfirmedMessage(customer, newTransaction, settings);
     try {
-      const replyResult = await sendWaMessage(waConfig, {
-        number: effectivePhone,
-        message: confirmMsg,
-        receipt: nocReceipt(newTransaction, customer),
-      });
+      const receipt = nocReceipt(newTransaction, customer, { kind: 'transfer', companyInfo: settings });
+      const replyResult = await sendWaMessage(waConfig, receipt ? { number: effectivePhone, receipt } : { number: effectivePhone, message: confirmMsg });
       replyOk = replyResult.ok;
       if (!replyResult.ok) {
         replyError = replyResult.body?.message || JSON.stringify(replyResult.body);
@@ -852,7 +856,8 @@ export default async function handler(req, res) {
     const message = formatPaymentInvoiceMessage(transaction, customer, companyInfo);
     let result;
     try {
-      result = await sendWaMessage(waConfig, { number: phone, message, receipt: nocReceipt(transaction, customer) });
+      const receipt = nocReceipt(transaction, customer, { companyInfo });
+      result = await sendWaMessage(waConfig, receipt ? { number: phone, receipt } : { number: phone, message });
     } catch (err) {
       result = { ok: false, status: 0, body: { error: err.message } };
     }
