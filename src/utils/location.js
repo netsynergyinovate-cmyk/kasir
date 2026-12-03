@@ -1,13 +1,13 @@
 import { distanceMeters } from './geo';
 import { formatRelativeTime } from './dashboardStats';
 
-const MIN_MOVE_METERS = 10;
-const MIN_INTERVAL_MS = 5_000;
+const MIN_MOVE_METERS = 3;
+const MIN_INTERVAL_MS = 1_000;
 const HEARTBEAT_MS = 30_000;
 const STALE_MINUTES = 10;
 
-// Kapan posisi admin dikirim ke server agar superadmin melihatnya nyaris real-time tanpa membanjiri server:
-// posisi pertama; saat bergerak > 10 m (maksimal sekali per 5 detik, mengabaikan getaran GPS beberapa meter);
+// Kapan posisi admin dikirim ke server agar superadmin melihatnya real-time tanpa membanjiri server:
+// posisi pertama; tiap bergerak > 3 m (maksimal sekali per detik, kira-kira laju GPS HP; getaran GPS diabaikan);
 // dan tiap 30 detik walau diam supaya tetap terlihat "aktif". last = { lat, lng, at } unggahan terakhir.
 export function shouldUploadLocation(last, next, nowMs) {
   if (!last) return true;

@@ -1,7 +1,10 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Navigation, MapPin, Flag, LocateFixed, Lock, Clock, Wallet } from 'lucide-react';
 import RouteMap from '../components/RouteMap';
+
+// MapLibre besar; hanya dimuat saat admin memakai tampilan 3D.
+const NavMap3D = lazy(() => import('../components/NavMap3D'));
 import { supabase } from '../lib/supabase';
 import { customerVisitStatus, nextSevenDays, buildVisitPayload, formatShortDate, isPaidThisMonth } from '../utils/visits';
 import { fetchRoadRoute } from '../utils/routing';
@@ -110,6 +113,8 @@ const StartOnWork = ({
   const [logAdmin, setLogAdmin] = useState(''); // filter superadmin: '' = semua admin
   const [logError, setLogError] = useState('');
 
+  const [mapMode, setMapModeState] = useState(() => localStorage.getItem('work_map_mode') || '3d');
+  const setMapMode = (mode) => { localStorage.setItem('work_map_mode', mode); setMapModeState(mode); };
   const positionRef = useRef(position);
   useEffect(() => { positionRef.current = position; }, [position]);
 
@@ -313,7 +318,23 @@ const StartOnWork = ({
 
       {!isSuper && work && (
         <div className="space-y-3">
-          {(people.length > 0 || stops.length > 0) && <RouteMap stops={stops} people={people} routeLine={routeLine} animated={Boolean(target)} />}
+          {target && position && (
+            <div className="flex justify-end">
+              <div className="inline-flex rounded-full bg-gray-100 p-0.5 text-[11px] font-bold">
+                {[['3d', 'Navigasi 3D'], ['2d', 'Peta 2D']].map(([value, label]) => (
+                  <button key={value} type="button" onClick={() => setMapMode(value)}
+                    className={`px-3 py-1 rounded-full ${mapMode === value ? 'bg-white text-indigo-700 shadow-sm' : 'text-gray-500'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {target && position && mapMode === '3d' ? (
+            <Suspense fallback={<div className="h-[60vh] min-h-[320px] rounded-2xl bg-gray-100 animate-pulse" />}>
+              <NavMap3D position={position} target={target} routeLine={routeLine} />
+            </Suspense>
+          ) : (people.length > 0 || stops.length > 0) && <RouteMap stops={stops} people={people} routeLine={routeLine} animated={Boolean(target)} />}
 
           {target ? (
             <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm space-y-3">

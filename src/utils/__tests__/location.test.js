@@ -12,22 +12,22 @@ describe('shouldUploadLocation', () => {
 
   it('skips a tiny move shortly after the last upload', () => {
     const last = { ...here, at: now - 10_000 };
-    expect(shouldUploadLocation(last, { lat: -6.20001, lng: 106.8 }, now)).toBe(false);
+    expect(shouldUploadLocation(last, { lat: -6.20001, lng: 106.8 }, now)).toBe(false); // sekitar 1 m
   });
 
-  it('uploads a real move (more than 10 metres) once 5 seconds have passed', () => {
-    const last = { ...here, at: now - 6_000 };
-    expect(shouldUploadLocation(last, { lat: -6.2002, lng: 106.8 }, now)).toBe(true); // sekitar 22 m
+  it('uploads a real move (more than 3 metres) once a second has passed', () => {
+    const last = { ...here, at: now - 1_200 };
+    expect(shouldUploadLocation(last, { lat: -6.20005, lng: 106.8 }, now)).toBe(true); // sekitar 5,5 m
   });
 
-  it('does not flood the server: at most one upload per 5 seconds while moving', () => {
-    const last = { ...here, at: now - 3_000 };
+  it('does not flood the server: at most one upload per second while moving', () => {
+    const last = { ...here, at: now - 500 };
     expect(shouldUploadLocation(last, { lat: -6.2005, lng: 106.8 }, now)).toBe(false);
   });
 
-  it('ignores a small move of a few metres (GPS jitter)', () => {
+  it('ignores GPS jitter of a couple of metres', () => {
     const last = { ...here, at: now - 20_000 };
-    expect(shouldUploadLocation(last, { lat: -6.20005, lng: 106.8 }, now)).toBe(false); // sekitar 5 m
+    expect(shouldUploadLocation(last, { lat: -6.20002, lng: 106.8 }, now)).toBe(false); // sekitar 2 m
   });
 
   it('uploads a heartbeat after 30 seconds even without moving', () => {
