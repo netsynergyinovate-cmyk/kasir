@@ -1,11 +1,14 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Navigation, MapPin, Flag, LocateFixed, Lock, Clock, Wallet } from 'lucide-react';
 import RouteMap from '../components/RouteMap';
+
+// MapLibre besar; hanya dimuat saat admin memakai tampilan 3D.
+const NavMap3D = lazy(() => import('../components/NavMap3D'));
 import { supabase } from '../lib/supabase';
 import { customerVisitStatus, nextSevenDays, buildVisitPayload, formatShortDate, isPaidThisMonth } from '../utils/visits';
 import { fetchRoadRoute } from '../utils/routing';
-import { distanceMeters, formatDistance, formatDuration, googleMapsNavUrl } from '../utils/geo';
+import { distanceMeters, formatDistance, formatDuration, googleMapsNavUrl, snapToRoute } from '../utils/geo';
 import { locationAdvice } from '../utils/location';
 import { toInputValue } from '../utils/dashboardStats';
 import { readWork, writeWork, pickNextTarget, hasArrived, workEarnings, WORK_EVENT_LABELS, ARRIVE_METERS } from '../utils/startOnWork';
@@ -110,6 +113,8 @@ const StartOnWork = ({
   const [logAdmin, setLogAdmin] = useState(''); // filter superadmin: '' = semua admin
   const [logError, setLogError] = useState('');
 
+  const [mapMode, setMapModeState] = useState(() => localStorage.getItem('work_map_mode') || '3d');
+  const setMapMode = (mode) => { localStorage.setItem('work_map_mode', mode); setMapModeState(mode); };
   const positionRef = useRef(position);
   useEffect(() => { positionRef.current = position; }, [position]);
 
@@ -223,10 +228,6 @@ const StartOnWork = ({
     if (outcome === 'bayar_langsung') navigate(`/pos?cust=${encodeURIComponent(customer.id)}`);
   };
 
-  const people = useMemo(
-    () => (position ? [{ id: 'me', lat: position.lat, lng: position.lng, accuracy: position.accuracy, title: 'Posisi Anda', self: true, map_icon: session?.profile?.allowed_paths?.map_icon }] : []),
-    [position, session?.profile?.allowed_paths?.map_icon],
-  );
   // Dimemo supaya peta tidak menggambar ulang jalur (dan animasinya tidak tersentak) tiap update GPS.
   const doneCount = work?.doneIds.length || 0;
   const stops = useMemo(
@@ -236,6 +237,15 @@ const StartOnWork = ({
   const routeLine = useMemo(
     () => roadRoute?.coordinates || (routeOrigin && target ? [[routeOrigin.lat, routeOrigin.lng], [target.lat, target.lng]] : null),
     [roadRoute, routeOrigin, target],
+  );
+  // Tampilan saja: posisi ditempel ke jalan rute (GPS sering meleset keluar jalan). Logika tiba tetap pakai GPS asli.
+  const shownPosition = useMemo(() => {
+    const snapped = roadRoute?.coordinates ? snapToRoute(position, roadRoute.coordinates) : null;
+    return snapped ? { ...position, lat: snapped.lat, lng: snapped.lng, heading: snapped.bearing } : position;
+  }, [position, roadRoute]);
+  const people = useMemo(
+    () => (shownPosition ? [{ id: 'me', lat: shownPosition.lat, lng: shownPosition.lng, accuracy: shownPosition.accuracy, title: 'Posisi Anda', self: true, map_icon: session?.profile?.allowed_paths?.map_icon }] : []),
+    [shownPosition, session?.profile?.allowed_paths?.map_icon],
   );
   const remaining = position && target ? distanceMeters(position, target) : null;
   const departedAt = target && logs.find((log) => log.event === 'berangkat' && log.customer_id === target.id && log.session_id === work.sessionId)?.created_at;
@@ -313,7 +323,23 @@ const StartOnWork = ({
 
       {!isSuper && work && (
         <div className="space-y-3">
-          {(people.length > 0 || stops.length > 0) && <RouteMap stops={stops} people={people} routeLine={routeLine} animated={Boolean(target)} />}
+          {target && position && (
+            <div className="flex justify-end">
+              <div className="inline-flex rounded-full bg-gray-100 p-0.5 text-[11px] font-bold">
+                {[['3d', 'Navigasi 3D'], ['2d', 'Peta 2D']].map(([value, label]) => (
+                  <button key={value} type="button" onClick={() => setMapMode(value)}
+                    className={`px-3 py-1 rounded-full ${mapMode === value ? 'bg-white text-indigo-700 shadow-sm' : 'text-gray-500'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {target && position && mapMode === '3d' ? (
+            <Suspense fallback={<div className="h-[60vh] min-h-[320px] rounded-2xl bg-gray-100 animate-pulse" />}>
+              <NavMap3D position={shownPosition} target={target} routeLine={routeLine} />
+            </Suspense>
+          ) : (people.length > 0 || stops.length > 0) && <RouteMap stops={stops} people={people} routeLine={routeLine} animated={Boolean(target)} />}
 
           {target ? (
             <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm space-y-3">
