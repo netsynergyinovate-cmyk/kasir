@@ -11,6 +11,15 @@ import {
 } from '../../src/utils/whatsappTemplates.js';
 import { formatRupiah } from '../../src/utils/format.js';
 
+// Gambar bukti lunas dari aplikasi Monitoring (NOC) yang ikut terkirim setelah teks. Kode invoice RunsNet bila sudah
+// diketahui (hasil syncPayment), selain itu ID pelanggan RunsNet = pppoe_id tanpa @domain; NOC melewati gambarnya bila
+// RunsNet belum mencatat lunas, jadi pelanggan tidak menerima gambar merah bersama teks "lunas".
+export function nocPaidInvoice(customer, runsnetRef) {
+  if (runsnetRef) return { code: runsnetRef, expect: 'paid' };
+  const custId = String(customer?.pppoe_id || '').split('@')[0].trim();
+  return custId ? { custId, expect: 'paid' } : undefined;
+}
+
 const TEST_MESSAGE = 'Tes koneksi WhatsApp (via aplikasi Monitoring) dari KAsir berhasil ✅';
 
 /**
@@ -570,8 +579,10 @@ async function handleInbound(body, res) {
   }
 
   // 4. Sinkronisasi otomatis ke Runsnet jika terhubung
+  let runsnetRef = null;
   try {
-    await syncPayment(adminClient, newTransaction);
+    const sync = await syncPayment(adminClient, newTransaction);
+    if (sync?.status === 'success') runsnetRef = sync.runsnet_ref || null;
   } catch (syncErr) {
     console.warn('Runsnet sync note on WA auto-payment:', syncErr.message);
   }
@@ -582,7 +593,11 @@ async function handleInbound(body, res) {
   if (whatsappEnabled && effectivePhone) {
     const confirmMsg = formatAutoPaymentConfirmedMessage(customer, newTransaction, settings);
     try {
-      const replyResult = await sendWaMessage(waConfig, { number: effectivePhone, message: confirmMsg });
+      const replyResult = await sendWaMessage(waConfig, {
+        number: effectivePhone,
+        message: confirmMsg,
+        invoice: nocPaidInvoice(customer, runsnetRef),
+      });
       replyOk = replyResult.ok;
       if (!replyResult.ok) {
         replyError = replyResult.body?.message || JSON.stringify(replyResult.body);
@@ -824,7 +839,7 @@ export default async function handler(req, res) {
     const message = formatPaymentInvoiceMessage(transaction, customer, companyInfo);
     let result;
     try {
-      result = await sendWaMessage(waConfig, { number: phone, message });
+      result = await sendWaMessage(waConfig, { number: phone, message, invoice: nocPaidInvoice(customer) });
     } catch (err) {
       result = { ok: false, status: 0, body: { error: err.message } };
     }

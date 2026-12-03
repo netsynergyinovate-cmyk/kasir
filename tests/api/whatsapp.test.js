@@ -161,7 +161,8 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
       expect(res.statusCode).toBe(200);
       expect(sendWaMessage).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'noc_saved' }), {
         number: '6281234567890',
-        message: expect.stringContaining('*BUKTI PEMBAYARAN RESMI*')
+        message: expect.stringContaining('*BUKTI PEMBAYARAN RESMI*'),
+        invoice: { custId: 'budi_pppoe', expect: 'paid' }
       });
       expect(mockInsert).toHaveBeenCalled();
     });
@@ -354,6 +355,7 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
 
       getServiceClient.mockReturnValue(mockAdminClient);
       sendWaMessage.mockResolvedValue({ ok: true, status: 200, body: {} });
+      syncPayment.mockResolvedValue({ status: 'success', runsnet_ref: 'INV-2612-0007' });
 
       const res = makeRes();
       await handler({
@@ -394,7 +396,8 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
       // Memastikan balasan konfirmasi resmi terkirim via WhatsApp
       expect(sendWaMessage).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'token-bot' }), {
         number: '6281234567890',
-        message: expect.stringMatching(/PEMBAYARAN OTOMATIS DIVERIFIKASI/i)
+        message: expect.stringMatching(/PEMBAYARAN OTOMATIS DIVERIFIKASI/i),
+        invoice: { code: 'INV-2612-0007', expect: 'paid' }
       });
     });
 
@@ -565,5 +568,15 @@ describe('WhatsApp Dispatcher API (/api/whatsapp)', () => {
       expect(res.body).toMatchObject({ processed: 0, skipped: 'not_configured' });
       expect(fetchWaInbox).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('nocPaidInvoice', () => {
+  it('kode RunsNet menang, lalu pppoe_id tanpa @domain, kosong = tanpa gambar', async () => {
+    const { nocPaidInvoice } = await import('../../api/whatsapp/index.js');
+    expect(nocPaidInvoice({ pppoe_id: 'x@net' }, 'INV-1')).toEqual({ code: 'INV-1', expect: 'paid' });
+    expect(nocPaidInvoice({ pppoe_id: ' 0123@net.id ' }, null)).toEqual({ custId: '0123', expect: 'paid' });
+    expect(nocPaidInvoice({ pppoe_id: '' }, null)).toBeUndefined();
+    expect(nocPaidInvoice(null)).toBeUndefined();
   });
 });

@@ -34,6 +34,12 @@ describe('nocWhatsappClient', () => {
     expect(JSON.parse(init.body)).toEqual({ to: '6281', text: 'hi' });
   });
 
+  it('ikut kirim permintaan gambar invoice NOC bila diberi', async () => {
+    const fetchFn = mockFetch(202, { data: { id: 'uuid-1', image: 'uuid-2' } });
+    await sendWaMessage(cfg, { number: '6281', message: 'hi', invoice: { custId: 'C1', expect: 'paid' } });
+    expect(JSON.parse(fetchFn.mock.calls[0][1].body)).toEqual({ to: '6281', text: 'hi', invoice: { custId: 'C1', expect: 'paid' } });
+  });
+
   it.each([
     [200, { data: { id: 'x' } }],
     [202, { error: 'tanpa id' }],
