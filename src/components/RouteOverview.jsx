@@ -8,7 +8,7 @@ import StatusLegend from './StatusLegend';
 import { useRouteData, hasCoords } from '../hooks/useRouteData';
 import { googleMapsNavUrl, formatDistance, formatDuration } from '../utils/geo';
 import { TONE_COLORS } from '../utils/visits';
-import { describeLocationAge, locationAdvice, accuracyLevel } from '../utils/location';
+import { describeLocationAge, locationAdvice } from '../utils/location';
 
 const NOTE_CLASSES = {
   ok: 'text-emerald-700 bg-emerald-50',
@@ -74,7 +74,6 @@ const RouteOverview = ({
     : pending;
 
   const locationNote = locationAdvice(locationStatus);
-  const accuracy = locationStatus === 'active' && myPosition ? accuracyLevel(myPosition.accuracy) : null;
   const legToNext = nextStop ? legBefore[nextStop.id] : null;
   const showMap = mapStops.length > 0 || people.length > 0;
 
@@ -101,11 +100,6 @@ const RouteOverview = ({
         {locationNote && (
           <div className={`text-[11px] font-semibold rounded-xl px-3 py-2 space-y-2 ${NOTE_CLASSES[locationNote.tone]}`}>
             <p className="flex items-start gap-1.5"><LocateFixed size={13} className="shrink-0 mt-0.5" /> {locationNote.text}</p>
-            {accuracy && (
-              <p className={accuracy.level === 'poor' ? 'text-amber-800' : ''}>
-                {accuracy.label}{accuracy.hint ? `. ${accuracy.hint}` : ''}
-              </p>
-            )}
             {locationNote.canRetry && onRetryLocation && (
               <button type="button" onClick={onRetryLocation} className="w-full py-2 rounded-lg bg-white/80 text-[11px] font-black text-indigo-700 active:scale-95 transition-all">
                 Aktifkan lokasi

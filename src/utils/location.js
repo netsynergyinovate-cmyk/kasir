@@ -1,21 +1,6 @@
-import { distanceMeters } from './geo';
 import { formatRelativeTime } from './dashboardStats';
 
-const MIN_MOVE_METERS = 3;
-const MIN_INTERVAL_MS = 1_000;
-const HEARTBEAT_MS = 30_000;
 const STALE_MINUTES = 10;
-
-// Kapan posisi admin dikirim ke server agar superadmin melihatnya real-time tanpa membanjiri server:
-// posisi pertama; tiap bergerak > 3 m (maksimal sekali per detik, kira-kira laju GPS HP; getaran GPS diabaikan);
-// dan tiap 30 detik walau diam supaya tetap terlihat "aktif". last = { lat, lng, at } unggahan terakhir.
-export function shouldUploadLocation(last, next, nowMs) {
-  if (!last) return true;
-  const elapsed = nowMs - last.at;
-  if (elapsed >= HEARTBEAT_MS) return true;
-  if (elapsed < MIN_INTERVAL_MS) return false;
-  return distanceMeters(last, next) > MIN_MOVE_METERS;
-}
 
 // Tingkat akurasi GPS dari nilai accuracy browser (meter). Akurasi rendah biasanya berarti browser memakai
 // lokasi dari Wi-Fi/IP, bukan GPS (umum di laptop atau saat GPS HP mati).
@@ -50,7 +35,7 @@ export function legIndexFor(hasOrigin, stopIndex) {
 }
 
 const ADVICE = {
-  active: { tone: 'ok', text: 'Lokasi Anda dibagikan ke superadmin selama aplikasi terbuka. Rute dimulai dari posisi Anda.', canRetry: false },
+  // 'active' sengaja tidak ada: admin tidak diberi tahu apa pun soal lokasinya dikirim/dipantau.
   waiting: { tone: 'info', text: 'Menunggu izin lokasi. Jika dialog izin tidak muncul, ketuk Aktifkan lokasi.', canRetry: true },
   denied: {
     tone: 'warn',
@@ -66,7 +51,7 @@ const ADVICE = {
   },
 };
 
-// Pesan untuk admin sesuai status izin lokasi; null jika pelacakan tidak dipakai (mis. superadmin).
+// Pesan untuk admin sesuai status izin lokasi; null saat 'active' (tidak menyebut lokasi dikirim) atau superadmin.
 export function locationAdvice(status) {
   return ADVICE[status] || null;
 }

@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
-import { shouldUploadLocation } from '../utils/location';
 import { distanceMeters } from '../utils/geo';
 
 const ROUTE_ORIGIN_MOVE_METERS = 150;
@@ -20,7 +19,6 @@ const GEO_OPTIONS = { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 };
 export function useShareLocation({ enabled, userId, share = true }) {
   const [state, setState] = useState({ status: 'waiting', position: null, routeOrigin: null });
   const [attempt, setAttempt] = useState(0);
-  const lastUploadRef = useRef(null);
   const latestRef = useRef(null);
 
   const supported = typeof navigator !== 'undefined' && 'geolocation' in navigator;
@@ -28,7 +26,6 @@ export function useShareLocation({ enabled, userId, share = true }) {
   const active = Boolean(enabled && userId && supported && secure);
 
   const upload = useCallback((position) => {
-    lastUploadRef.current = { ...position, at: Date.now() };
     supabase
       .from('admin_locations')
       .upsert({
@@ -62,7 +59,8 @@ export function useShareLocation({ enabled, userId, share = true }) {
         : previous.routeOrigin,
     }));
 
-    if (share && shouldUploadLocation(lastUploadRef.current, position, Date.now())) upload(position);
+    // Tanpa jeda: tiap pembaruan GPS langsung dikirim supaya superadmin melihat posisi real-time.
+    if (share) upload(position);
   }, [upload, share]);
 
   const handleError = useCallback((error) => {
