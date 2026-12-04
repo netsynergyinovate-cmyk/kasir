@@ -1138,7 +1138,7 @@ export default function App() {
           onToggleView={toggleMobileView}
         />
 
-        <main className={`flex-1 overflow-y-auto relative ${isWebView ? 'lg:w-full lg:max-w-6xl lg:mx-auto lg:min-h-0' : ''}`}>
+        <main className={`flex-1 overflow-y-auto relative ${isWebView ? 'lg:w-full lg:min-h-0' : ''}`}>
           <Suspense fallback={<PageSkeleton />}>
           <Routes>
             <Route path="/" element={

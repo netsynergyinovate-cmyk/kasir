@@ -103,6 +103,12 @@ describe('DashboardSuperadmin', () => {
     expect(html).toContain('Pengaturan');
   });
 
+  it('makes every executive metric card a button that opens an info popup', () => {
+    for (const label of ['Omset Kotor', 'ARPU', 'Hak Komisi', 'Laba Bersih', 'Kolektibilitas', 'Proyeksi Kas', 'Piutang Kasbon', 'Rata-rata Kurang']) {
+      expect(html).toContain(`title="Info ${label}"`);
+    }
+  });
+
   it('shows collection status, target and the 7-day chart', () => {
     expect(html).toContain('Status Pembayaran Bulan Ini');
     expect(html).toContain('Penagihan');

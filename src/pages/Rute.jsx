@@ -189,7 +189,7 @@ const Rute = ({
   const remainingWithCoords = pending.filter(hasCoords).map((customer) => ({ lat: customer.lat, lng: customer.lng }));
 
   return (
-    <div className="p-4 space-y-5 pb-32 web:max-w-7xl web:mx-auto web:p-6 web:pb-8 animate-in fade-in duration-300">
+    <div className="p-4 space-y-5 pb-32 web:p-6 web:pb-8 animate-in fade-in duration-300">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-xl web:text-2xl font-black text-gray-900 flex items-center gap-2"><RouteIcon size={20} className="text-indigo-600" /> Rute Kunjungan</h1>

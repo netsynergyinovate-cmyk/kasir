@@ -18,6 +18,7 @@ import { normalizeAdminAccess } from '../utils/permissions';
 import { useWhatsAppReminders } from '../hooks/useWhatsAppReminders';
 import AdminCommissionModal from '../components/AdminCommissionModal';
 import Dashboard from './Dashboard';
+import SheetModal from '../components/SheetModal';
 
 const MONTHS = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -115,18 +116,39 @@ const MetricLine = ({ left, right, rightClass = 'font-mono text-slate-600' }) =>
   </div>
 );
 
-const MetricCard = ({ label, badge, value, valueClass = 'text-slate-900', children }) => (
-  <div className="bg-white rounded-lg p-2.5 border border-slate-200/80 shadow-xs flex flex-col justify-between min-w-0 overflow-hidden web:p-4 web:rounded-xl web:hover:shadow-md web:hover:border-slate-300 web:transition">
-    <div className="min-w-0">
+// Klik kartu = popup penjelasan (info) + rincian yang sama dengan isi kartu.
+const MetricCard = ({ label, badge, value, valueClass = 'text-slate-900', info, children }) => {
+  const [open, setOpen] = useState(false);
+  return (
+  <>
+  <button
+    type="button"
+    onClick={() => setOpen(true)}
+    title={`Info ${label}`}
+    className="text-left cursor-pointer bg-white rounded-lg p-2.5 border border-slate-200/80 shadow-xs flex flex-col justify-between min-w-0 overflow-hidden hover:border-blue-300 active:scale-[0.99] transition web:p-4 web:rounded-xl web:hover:shadow-md"
+  >
+    <div className="min-w-0 w-full">
       <div className="flex items-center justify-between gap-1">
         <span className="text-[9px] font-bold text-slate-500 uppercase tracking-tight truncate web:text-[11px]">{label}</span>
         {badge}
       </div>
       <div className={`text-sm font-black tracking-tight font-mono mt-0.5 truncate web:text-xl web:mt-1.5 ${valueClass}`}>{value}</div>
     </div>
-    <div className="pt-1.5 mt-1.5 border-t border-slate-100 space-y-0.5 text-[9px] min-w-0 web:text-[11px] web:pt-2.5 web:mt-2.5 web:space-y-1">{children}</div>
-  </div>
-);
+    <div className="w-full pt-1.5 mt-1.5 border-t border-slate-100 space-y-0.5 text-[9px] min-w-0 web:text-[11px] web:pt-2.5 web:mt-2.5 web:space-y-1">{children}</div>
+  </button>
+  {open && (
+    <SheetModal title={label} onClose={() => setOpen(false)}>
+      <div className="flex items-center justify-between gap-2">
+        <div className={`text-2xl font-black font-mono tracking-tight ${valueClass}`}>{value}</div>
+        {badge}
+      </div>
+      {info && <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 border border-slate-100 rounded-xl p-3">{info}</p>}
+      <div className="space-y-1.5 text-xs">{children}</div>
+    </SheetModal>
+  )}
+  </>
+  );
+};
 
 const Pill = ({ className = '', children }) => (
   <span className={`text-[9px] font-bold px-1.5 py-px rounded shrink-0 ${className}`}>{children}</span>
@@ -496,11 +518,11 @@ const DashboardSuperadmin = (props) => {
             >
               {/* Slide 1: Omset & ARPU */}
               <div className="w-full shrink-0 grid grid-cols-2 gap-2 snap-start web:contents">
-                <MetricCard label="Omset Kotor" badge={<TrendBadge change={periodComparison.revenueChange} />} value={formatRupiah(financialOverview.grossRevenue)}>
+                <MetricCard label="Omset Kotor" info="Total pembayaran berstatus LUNAS (termasuk invoice instansi) pada periode terpilih, sebelum dipotong komisi kasir. Transaksi KASBON tidak dihitung. Lencana persen = perubahan dibanding bulan sebelumnya." badge={<TrendBadge change={periodComparison.revenueChange} />} value={formatRupiah(financialOverview.grossRevenue)}>
                   <MetricLine left={`${periodComparison.current.count} trx lunas`} right={`bulan lalu ${formatRupiahCompact(periodComparison.previous.revenue)}`} />
                   <MetricLine left="Total kotor toko" right={`${periodPayment.active} plg aktif`} rightClass="text-indigo-600" />
                 </MetricCard>
-                <MetricCard label="ARPU" badge={<Pill className="text-blue-700 bg-blue-50">per pelanggan</Pill>} value={formatRupiah(arpu)} valueClass="text-blue-700">
+                <MetricCard label="ARPU" info="Average Revenue Per User: Omset Kotor dibagi jumlah pelanggan aktif. Menunjukkan rata-rata pemasukan dari setiap pelanggan aktif pada periode ini." badge={<Pill className="text-blue-700 bg-blue-50">per pelanggan</Pill>} value={formatRupiah(arpu)} valueClass="text-blue-700">
                   <MetricLine left="Pelanggan aktif" right={`${periodPayment.active} plg`} />
                   <MetricLine left="Omset / pelanggan" right={formatRupiahCompact(arpu)} />
                 </MetricCard>
@@ -508,7 +530,7 @@ const DashboardSuperadmin = (props) => {
 
               {/* Slide 2: Komisi & Laba */}
               <div className="w-full shrink-0 grid grid-cols-2 gap-2 snap-start web:contents">
-                <MetricCard label="Hak Komisi" badge={<Pill className="text-amber-700 bg-amber-50 border border-amber-200/60">{cashierCount} Kasir</Pill>} value={formatRupiah(financialOverview.totalCommissionLiability)} valueClass="text-amber-600">
+                <MetricCard label="Hak Komisi" info="Total komisi yang menjadi hak semua admin/kasir pada periode ini (tarif per transaksi + tambahan dari superadmin). Superadmin, akun CS, dan admin yang komisinya dimatikan tidak dihitung. Pending = hak komisi dikurangi yang sudah dicairkan." badge={<Pill className="text-amber-700 bg-amber-50 border border-amber-200/60">{cashierCount} Kasir</Pill>} value={formatRupiah(financialOverview.totalCommissionLiability)} valueClass="text-amber-600">
                   <MetricLine left="Tarif POS" right={`${formatRupiahCompact(adminFee)}/trx`} />
                   <MetricLine left="Sudah cair" right={formatRupiah(financialOverview.totalCommissionPaid)} />
                   <MetricLine
@@ -517,7 +539,7 @@ const DashboardSuperadmin = (props) => {
                     rightClass={financialOverview.pendingCommissionBalance > 0 ? 'font-bold text-amber-700' : 'font-bold text-emerald-700'}
                   />
                 </MetricCard>
-                <MetricCard label="Laba Bersih" badge={<Pill className="text-blue-700 bg-blue-50">{marginPercent}%</Pill>} value={formatRupiah(financialOverview.netStoreProfit)}>
+                <MetricCard label="Laba Bersih" info="Omset Kotor dikurangi Hak Komisi. Margin toko = Laba Bersih dibagi Omset Kotor. Biaya operasional lain (listrik, bandwidth, dll.) belum dihitung di sini." badge={<Pill className="text-blue-700 bg-blue-50">{marginPercent}%</Pill>} value={formatRupiah(financialOverview.netStoreProfit)}>
                   <MetricLine left="Net profit" right="Setelah komisi" rightClass="font-bold text-emerald-600" />
                   <MetricLine left="Margin toko" right={`${marginPercent}%`} />
                 </MetricCard>
@@ -525,12 +547,15 @@ const DashboardSuperadmin = (props) => {
 
               {/* Slide 3: Kolektibilitas & Proyeksi */}
               <div className="w-full shrink-0 grid grid-cols-2 gap-2 snap-start web:contents">
-                <MetricCard label="Kolektibilitas" badge={<Pill className="text-emerald-600 bg-emerald-50">{periodPayment.paidPercent}%</Pill>} value={`${periodPayment.paid} / ${periodPayment.active} Plg`}>
+                <MetricCard label="Kolektibilitas" info="Jumlah pelanggan aktif yang sudah membayar tagihan periode ini dibanding seluruh pelanggan aktif. Tertunda = pelanggan aktif yang belum bayar; Nominal = perkiraan total tagihan mereka berdasarkan harga paket." badge={<Pill className="text-emerald-600 bg-emerald-50">{periodPayment.paidPercent}%</Pill>} value={`${periodPayment.paid} / ${periodPayment.active} Plg`}>
                   <MetricLine left="Tertunda" right={`${periodPayment.unpaid} Plg`} rightClass="font-mono text-amber-600" />
                   <MetricLine left="Nominal" right={formatRupiahCompact(periodPayment.unpaidAmount) === '0' ? 'Rp 0' : `Rp ${formatRupiahCompact(periodPayment.unpaidAmount)}`} rightClass="font-bold text-slate-700" />
                 </MetricCard>
                 <MetricCard
                   label={compareMode ? 'Total Bulan' : 'Proyeksi Kas'}
+                  info={compareMode
+                    ? 'Total omset bulan terpilih yang sudah selesai (angka final, bukan perkiraan).'
+                    : 'Perkiraan omset sampai akhir bulan dengan laju harian saat ini (run-rate): omset sejauh ini dibagi tanggal hari ini, dikali jumlah hari bulan ini. Tren = perbandingan perkiraan ini dengan omset bulan sebelumnya.'}
                   badge={<Pill className="text-blue-700 bg-blue-50">{compareMode ? 'Final' : 'Run-Rate'}</Pill>}
                   value={formatRupiah(projectedRevenue)}
                   valueClass="text-blue-700"
@@ -542,11 +567,11 @@ const DashboardSuperadmin = (props) => {
 
               {/* Slide 4: Piutang Kasbon (bayar kurang, tapi tetap disinkron PAID ke Runsnet — lihat Transaksi.jsx) */}
               <div className="w-full shrink-0 grid grid-cols-2 gap-2 snap-start web:contents">
-                <MetricCard label="Piutang Kasbon" badge={<Pill className="text-orange-700 bg-orange-50 border border-orange-200/60">{kasbon.count} trx</Pill>} value={formatRupiah(kasbon.shortfall)} valueClass="text-orange-600">
+                <MetricCard label="Piutang Kasbon" info="Total kekurangan bayar dari transaksi KASBON (pelanggan membayar kurang dari harga paket) pada periode ini. Tagihan tetap ditandai PAID di Runsnet, sedangkan kekurangannya dicatat sebagai piutang internal di Kasir." badge={<Pill className="text-orange-700 bg-orange-50 border border-orange-200/60">{kasbon.count} trx</Pill>} value={formatRupiah(kasbon.shortfall)} valueClass="text-orange-600">
                   <MetricLine left="Kekurangan bayar" right="Belum ditutup" rightClass="font-bold text-orange-600" />
                   <MetricLine left="Status Runsnet" right="Tetap PAID" rightClass="font-bold text-emerald-600" />
                 </MetricCard>
-                <MetricCard label="Rata-rata Kurang" badge={<Pill className="text-slate-600 bg-slate-100">per transaksi</Pill>} value={formatRupiah(kasbon.count > 0 ? Math.round(kasbon.shortfall / kasbon.count) : 0)}>
+                <MetricCard label="Rata-rata Kurang" info="Piutang Kasbon dibagi jumlah transaksi KASBON: rata-rata kekurangan bayar per transaksi. Ini piutang internal yang masih bisa ditagih, bukan pendapatan yang hilang." badge={<Pill className="text-slate-600 bg-slate-100">per transaksi</Pill>} value={formatRupiah(kasbon.count > 0 ? Math.round(kasbon.shortfall / kasbon.count) : 0)}>
                   <MetricLine left="Piutang internal" right="Bukan pendapatan hilang" />
                   <MetricLine left="Sumber" right="Selisih bayar POS" />
                 </MetricCard>
