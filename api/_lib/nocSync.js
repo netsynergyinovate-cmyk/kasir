@@ -69,6 +69,16 @@ export function toNocCustomer(c) {
   };
 }
 
+// 404 = jalurnya tidak terbuka di alamat NOC (mis. Tailscale Funnel hanya membuka /api/v1/wa), bukan salah key.
+function nocError(route, status) {
+  if (status === 404) {
+    return `Jalur ${route.split(' ')[1]} tidak ditemukan di server NOC (HTTP 404). Alamat NOC baru membuka sebagian jalur: `
+      + 'buka juga /api/customers dan /api/v1/kasir (mis. di Tailscale Funnel), atau update aplikasi NOC.';
+  }
+  if (status === 401 || status === 403) return `NOC menolak ${route} (HTTP ${status}). API key salah atau tanpa izin billing:manage.`;
+  return `NOC menolak ${route} (HTTP ${status}). Periksa URL & API key.`;
+}
+
 async function nocRequest(config, path, init = {}) {
   const response = await fetch(`${nocBaseUrl(config.url)}${path}`, {
     ...init,
@@ -83,7 +93,7 @@ async function nocRequest(config, path, init = {}) {
 async function fetchNocCustomers(config) {
   const r = await nocRequest(config, '/api/customers');
   if (!r.ok || !Array.isArray(r.body?.data)) {
-    throw new Error(`NOC menolak GET /api/customers (HTTP ${r.status}). Periksa URL & API key.`);
+    throw new Error(nocError('GET /api/customers', r.status));
   }
   return r.body.data;
 }
@@ -117,7 +127,7 @@ async function sync(adminClient, config) {
       method: 'PUT',
       body: JSON.stringify({ customers: outgoing.slice(i, i + 500) }),
     });
-    if (!r.ok) { pushError = `NOC menolak kiriman pelanggan (HTTP ${r.status}).`; break; }
+    if (!r.ok) { pushError = nocError('PUT /api/v1/kasir/customers', r.status); break; }
     sent += r.body?.data?.received || 0;
   }
 

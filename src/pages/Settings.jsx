@@ -910,8 +910,21 @@ const Settings = ({
             </div>
 
             <div>
+              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1 ml-1">URL Aplikasi Monitoring (NOC)</label>
+              <input
+                name="apiMonitoringUrl"
+                value={localCompany.apiMonitoringUrl || ''}
+                onChange={handleLocalChange}
+                onBlur={handleBlur}
+                type="url"
+                placeholder="https://noc.domain-anda.id"
+                className="w-full px-3.5 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none text-sm font-medium focus:border-blue-500 transition-colors"
+              />
+            </div>
+
+            <div>
               <div className="flex justify-between items-center mb-1 ml-1">
-                <label className="block text-[10px] font-bold text-gray-400 uppercase">API Key Monitoring (E-Billing)</label>
+                <label className="block text-[10px] font-bold text-gray-400 uppercase">API Key Aplikasi Monitoring (NOC)</label>
                 {localCompany.apiMonitoringKey && (
                   <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md flex items-center gap-1">
                     <ShieldCheck size={12} /> Terpasang & Aktif
@@ -949,7 +962,7 @@ const Settings = ({
               </div>
             </div>
 
-            <div className="pt-2 flex flex-col gap-2 web:grid web:grid-cols-3 web:gap-3 web:[&>div]:col-span-3">
+            <div className="pt-2 grid grid-cols-3 gap-2 web:gap-3 [&>div]:col-span-3 [&>p]:col-span-3">
               <button
                 type="button"
                 onClick={() => {
@@ -967,25 +980,25 @@ const Settings = ({
                     responseBody: `Token (${localCompany.apiMonitoringKey ? localCompany.apiMonitoringKey.substring(0, 4) + '...' : ''}) siap digunakan.`
                   });
                 }} 
-                className="w-full py-3 px-4 bg-emerald-600 text-white hover:bg-emerald-700 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md shadow-emerald-100"
+                className="w-full py-2.5 px-2 bg-emerald-600 text-white hover:bg-emerald-700 font-bold text-[11px] rounded-xl flex flex-col web:flex-row items-center justify-center gap-1 web:gap-2 transition-all active:scale-95 shadow-md shadow-emerald-100"
               >
-                <Key size={16} /> Simpan API Key Permanen
+                <Key size={16} /> Simpan
               </button>
 
               <button 
                 type="button"
                 onClick={handleTestApi} 
                 disabled={isTestingApi}
-                className="w-full py-3 px-4 bg-blue-50 text-blue-600 hover:bg-blue-100 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50"
+                className="w-full py-2.5 px-2 bg-blue-50 text-blue-600 hover:bg-blue-100 font-bold text-[11px] rounded-xl flex flex-col web:flex-row items-center justify-center gap-1 web:gap-2 transition-all active:scale-95 disabled:opacity-50 border border-blue-100"
               >
                 {isTestingApi ? (
                   <>
                     <span className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></span>
-                    Menguji Ping Server...
+                    Menguji...
                   </>
                 ) : (
                   <>
-                    <Send size={16} /> Tes Ping API Sekarang
+                    <Send size={16} /> Tes Ping
                   </>
                 )}
               </button>
@@ -999,17 +1012,18 @@ const Settings = ({
                     setPickedNoc([]);
                     const res = await onSyncNoc();
                     setSyncCustResult(res);
+                    setEbillingLogs(getEbillingLogs());
                     setIsSyncingCust(false);
                   }} 
                   disabled={isSyncingCust}
-                  className="w-full py-3 px-4 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 border border-indigo-100"
+                  className="w-full py-2.5 px-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold text-[11px] rounded-xl flex flex-col web:flex-row items-center justify-center gap-1 web:gap-2 transition-all active:scale-95 disabled:opacity-50 border border-indigo-100"
                 >
                   <RefreshCw size={16} className={isSyncingCust ? "animate-spin text-indigo-600" : "text-indigo-600"} />
-                  {isSyncingCust ? 'Sedang Sinkron dengan NOC...' : 'Sinkron NOC Sekarang'}
+                  {isSyncingCust ? 'Sinkron...' : 'Sinkron NOC'}
                 </button>
               )}
               {onSyncNoc && (
-                <p className="text-[10px] text-gray-400 -mt-1">
+                <p className="text-[10px] text-gray-400">
                   Otomatis tiap 5 menit selama aplikasi terbuka. Titik, alamat, ODP, status online & isolir diambil dari NOC; semua pelanggan Kasir dikirim ke menu "Pelanggan dari Kasir" di NOC.
                 </p>
               )}
@@ -1091,13 +1105,13 @@ const Settings = ({
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Server size={16} className="text-blue-600" />
-                  <h4 className="text-xs font-black text-gray-700 uppercase tracking-wider">Log Pengiriman Kasir ke E-Billing</h4>
+                  <h4 className="text-xs font-black text-gray-700 uppercase tracking-wider">Log Pengiriman Kasir ke NOC</h4>
                 </div>
                 {ebillingLogs.length > 0 && (
                   <button 
                     type="button" 
                     onClick={() => {
-                      if (window.confirm('Bersihkan semua riwayat log pengiriman E-Billing?')) {
+                      if (window.confirm('Bersihkan semua riwayat log pengiriman ke NOC?')) {
                         clearEbillingLogs();
                         setEbillingLogs([]);
                       }
@@ -1117,15 +1131,15 @@ const Settings = ({
                         <span className="font-bold text-blue-700">{log.customer_name}</span>
                         <span className="font-mono text-gray-400 text-[10px]">{log.dateFormatted}</span>
                       </div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-gray-600 font-medium">Kasir: <strong className="text-gray-800">{log.cashier_name}</strong> ({formatRupiah(log.price)})</span>
-                        <span className="bg-emerald-100 text-emerald-700 font-black text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1">
-                          <CheckCircle2 size={10} /> {log.response_code}
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-gray-600 font-medium">{log.kind === 'sync' ? 'Pelanggan Kasir ⇄ NOC' : <>Kasir: <strong className="text-gray-800">{log.cashier_name}</strong> ({formatRupiah(log.price)})</>}</span>
+                        <span className={`${log.status === 'FAILED' ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'} font-black text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 shrink-0`}>
+                          {log.status === 'FAILED' ? <XCircle size={10} /> : <CheckCircle2 size={10} />} {log.response_code}
                         </span>
                       </div>
                       {log.message && (
-                        <p className="text-[10px] text-gray-500 italic border-t border-gray-100/60 pt-1 mt-1 truncate">
-                          {log.message} • Token: {log.api_key_used}
+                        <p className={`text-[10px] ${log.status === 'FAILED' ? 'text-red-600' : 'text-gray-500'} border-t border-gray-100/60 pt-1 mt-1 ${log.kind === 'sync' ? '' : 'italic truncate'}`}>
+                          {log.message}{log.kind === 'sync' ? '' : ` • Token: ${log.api_key_used}`}
                         </p>
                       )}
                     </div>
@@ -1133,7 +1147,7 @@ const Settings = ({
                 </div>
               ) : (
                 <div className="p-4 bg-gray-50 rounded-xl text-center text-xs text-gray-400 italic">
-                  Belum ada log pengiriman. Log akan otomatis tercatat setiap kali kasir menyelesaikan transaksi.
+                  Belum ada log. Tercatat otomatis setiap sinkron pelanggan NOC, dan setiap transaksi lunas dikirim (jika Automasi aktif).
                 </div>
               )}
             </div>

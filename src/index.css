@@ -239,8 +239,27 @@ body {
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent);
   animation: shimmerSweep 1.3s ease-in-out infinite;
 }
+/* Bilah splash login: mengisi cepat lalu melambat menuju 92%, dengan kilau menyapu. */
+@keyframes splashFill {
+  from { width: 0; }
+  to { width: 92%; }
+}
+.splash-fill {
+  position: relative;
+  overflow: hidden;
+  width: 0;
+  animation: splashFill 2.4s cubic-bezier(0.1, 0.7, 0.2, 1) forwards;
+}
+.splash-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
+  animation: shimmerSweep 1.1s ease-in-out infinite;
+}
 @media (prefers-reduced-motion: reduce) {
-  .skeleton::after { animation: none; }
+  .skeleton::after, .splash-fill::after { animation: none; }
+  .splash-fill { animation: none; width: 92%; }
 }
 
 .animate-quick-action {

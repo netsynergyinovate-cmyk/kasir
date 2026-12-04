@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { hasPermission } from '../utils/permissions';
 
 const POLL_MS = 15_000;
 
@@ -17,7 +18,7 @@ const toLocation = (row, profile) => ({
 // Untuk superadmin: posisi terakhir semua admin. Perubahan dari Supabase Realtime langsung dipasang ke state
 // (tanpa memuat ulang tabel) supaya ikon admin bergeser seketika; polling 15 detik sebagai cadangan
 // (mis. bila Realtime belum diaktifkan di database). Admin yang lokasinya disembunyikan superadmin
-// (allowed_paths.hide_location) tidak ditampilkan. Mengembalikan [{ id, name, lat, lng, accuracy, updatedAt }].
+// (allowed_paths.hide_location) atau yang akses Rute-nya (rute.view) dimatikan tidak ditampilkan. Mengembalikan [{ id, name, lat, lng, accuracy, updatedAt }].
 export function useAdminLocations({ enabled }) {
   const [locations, setLocations] = useState([]);
   const profilesRef = useRef({});
@@ -39,7 +40,8 @@ export function useAdminLocations({ enabled }) {
           name: profile.full_name,
           role: profile.role,
           mapIcon: profile.allowed_paths?.map_icon || null,
-          hidden: Boolean(profile.allowed_paths?.hide_location),
+          // Disembunyikan superadmin, atau akses Rute-nya dimatikan: tidak tampil di peta.
+          hidden: Boolean(profile.allowed_paths?.hide_location) || !hasPermission(profile.role, 'rute.view', profile.allowed_paths),
         };
       });
       profilesRef.current = profiles;
