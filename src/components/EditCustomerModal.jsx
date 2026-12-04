@@ -118,6 +118,8 @@ const EditCustomerModal = ({ customer, packages = [], onClose, onSave }) => {
                 {packages.map(pkg => (
                   <option key={pkg.id} value={pkg.name}>{pkg.name}</option>
                 ))}
+                {/* Paket lama pelanggan yang sudah dihapus dari daftar tetap bisa dipertahankan */}
+                {customer.package && !packages.some((p) => p.name === customer.package) && <option value={customer.package}>{customer.package}</option>}
               </select>
             </div>
             <div>
