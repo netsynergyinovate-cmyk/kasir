@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parsePelangganRow, mapRunsnetStatus, buildCustomerUpsert, planAutoSync } from '../runsnetCustomers';
+import { parsePelangganRow, mapRunsnetStatus, buildCustomerUpsert, planAutoSync, fillFromRunsnetForm } from '../runsnetCustomers';
 
 const sampleRow = [
   "<input type='checkbox' name='select' value='17060001092' onclick='customeurl()'>",
@@ -118,5 +118,28 @@ describe('planAutoSync', () => {
   it('nama paket dobel di Runsnet hanya ditambah sekali', () => {
     const { packageInserts } = run({ runsnetPackages: [{ name: 'NET 30 Mbps', price: 300000 }, { name: ' net 30 mbps', price: 300000 }] });
     expect(packageInserts).toEqual([{ name: 'NET 30 Mbps', price: 300000 }]);
+  });
+});
+
+describe('planAutoSync protectedIds', () => {
+  it('nama yang diedit di Kasir & belum di-push tidak ditimpa, paket tetap ikut Runsnet', () => {
+    const { customerUpdates } = planAutoSync({
+      runsnetCustomers: [{ custid: 'C1', name: 'LAMA', package: 'NET 30', status: 'aktif' }],
+      kasirCustomers: [{ id: 'k1', custid: 'C1', name: 'Baru', package: 'NET 10', status: 'aktif' }],
+      runsnetPackages: [], kasirPackages: [], protectedIds: new Set(['k1']),
+    });
+    expect(customerUpdates).toEqual([expect.objectContaining({ id: 'k1', name: 'Baru', package: 'NET 30' })]);
+  });
+});
+
+describe('fillFromRunsnetForm', () => {
+  const fields = { pac_user: '1706001@runsnet.id', pac_kontak: '62812', pac_alamat: 'Jl. A', pac_maps: '-2.5, 101.1', pac_biaya: '150000', pac_expired: '2026-12-15' };
+  it('mengisi hanya kolom Kasir yang kosong', () => {
+    expect(fillFromRunsnetForm({ phone: '0899', address: '', lat: null, lng: null, price: null }, fields))
+      .toEqual({ pppoe_id: '1706001@runsnet.id', address: 'Jl. A', lat: -2.5, lng: 101.1, price: 150000, due_date: 15 });
+  });
+  it('kosong di Runsnet / sudah lengkap -> tidak ada patch', () => {
+    expect(fillFromRunsnetForm({ pppoe_id: 'x', phone: '1', address: 'a', lat: 1, lng: 2, price: 1, due_date: 1 }, fields)).toEqual({});
+    expect(fillFromRunsnetForm({}, {})).toEqual({});
   });
 });

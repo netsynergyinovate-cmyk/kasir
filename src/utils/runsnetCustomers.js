@@ -1,4 +1,5 @@
 import { stripHtml } from './runsnetSync.js';
+import { parseCoordinates } from './geo.js';
 
 // Status Runsnet dipetakan ke nilai yang dipahami KAsir (dipakai filter pelanggan aktif di Dashboard/Rute).
 // Terminate dipisah supaya tidak muncul lagi di daftar pembayaran Transaksi; selain itu (Isolir, Cuti, dll) nonaktif.
@@ -109,13 +110,33 @@ export function buildCustomerUpsert(parsed, existing) {
   };
 }
 
+// Isian form Edit Runsnet -> kolom Kasir yang MASIH KOSONG saja (isian Kasir tidak pernah ditimpa).
+// Hasil: patch untuk tabel customers ({} = tidak ada yang perlu dilengkapi).
+export function fillFromRunsnetForm(kasir, fields) {
+  const empty = (v) => v == null || String(v).trim() === '';
+  const coord = parseCoordinates(fields.pac_maps);
+  const expired = String(fields.pac_expired || '').trim();
+  const found = {
+    pppoe_id: String(fields.pac_user || '').trim() || null,
+    phone: String(fields.pac_kontak || '').replace(/\D/g, '') || null,
+    address: String(fields.pac_alamat || '').trim() || null,
+    price: Number(String(fields.pac_biaya || '').replace(/\D/g, '')) || null,
+    due_date: Number(expired.length > 2 ? expired.slice(8, 10) : expired) || null,
+  };
+  const patch = {};
+  for (const [k, v] of Object.entries(found)) if (v != null && empty(kasir[k])) patch[k] = v;
+  if (coord && kasir.lat == null && kasir.lng == null) Object.assign(patch, { lat: coord.lat, lng: coord.lng });
+  return patch;
+}
+
 const sameName = (a, b) => String(a || '').trim().toUpperCase() === String(b || '').trim().toUpperCase();
 
 // Rencana sinkron otomatis Runsnet -> KAsir (dijalankan tiap aplikasi dibuka). Runsnet = sumber kebenaran untuk
 // nama, paket, status pelanggan dan harga paket. Hanya baris yang BERUBAH yang ditulis; tidak pernah menghapus.
+// protectedIds = id pelanggan Kasir yang editannya belum di-push ke Runsnet: namanya tidak ditimpa nama Runsnet.
 // Pelanggan Runsnet baru dilewati kalau namanya sama dengan pelanggan KAsir lama tanpa custid (biar tidak dobel,
 // itu urusan penyamaan manual).
-export function planAutoSync({ runsnetCustomers, kasirCustomers, runsnetPackages, kasirPackages }) {
+export function planAutoSync({ runsnetCustomers, kasirCustomers, runsnetPackages, kasirPackages, protectedIds = new Set() }) {
   const byCustid = new Map(kasirCustomers.filter((c) => c.custid).map((c) => [c.custid, c]));
   const unlinked = kasirCustomers.filter((c) => !c.custid);
 
@@ -124,8 +145,9 @@ export function planAutoSync({ runsnetCustomers, kasirCustomers, runsnetPackages
   runsnetCustomers.forEach((r) => {
     const existing = byCustid.get(r.custid);
     if (existing) {
-      if (existing.name !== r.name || existing.package !== r.package || existing.status !== r.status) {
-        customerUpdates.push({ id: existing.id, name: r.name, package: r.package, status: r.status, last_synced: new Date().toISOString() });
+      const name = protectedIds.has(String(existing.id)) ? existing.name : r.name;
+      if (existing.name !== name || existing.package !== r.package || existing.status !== r.status) {
+        customerUpdates.push({ id: existing.id, name, package: r.package, status: r.status, last_synced: new Date().toISOString() });
       }
     } else if (!unlinked.some((c) => sameName(c.name, r.name))) {
       customerInserts.push(buildCustomerUpsert(r, null));

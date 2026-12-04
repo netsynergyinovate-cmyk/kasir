@@ -13,10 +13,13 @@ async function autoSync(adminClient) {
     adminClient.from('customers').select('id, custid, name, package, status'),
     adminClient.from('packages').select('id, name, price'),
   ]);
+  // Nama yang diedit di Kasir dan belum di-push jangan dikembalikan ke nama Runsnet (tabel belum ada = abaikan).
+  const { data: pending } = await adminClient.from('customer_edit_logs').select('customer_id').is('pushed_at', null);
+  const protectedIds = new Set((pending || []).map((l) => String(l.customer_id)));
   if (custErr || pkgErr) throw custErr || pkgErr;
   const runsnetPackages = await Promise.all(profiles.map(async (p) => ({ name: p.label, price: await fetchProfilePrice(session, p.value) })));
 
-  const plan = planAutoSync({ runsnetCustomers, kasirCustomers, runsnetPackages, kasirPackages });
+  const plan = planAutoSync({ runsnetCustomers, kasirCustomers, runsnetPackages, kasirPackages, protectedIds });
   const writes = [
     ...plan.customerUpdates.map(({ id, ...row }) => adminClient.from('customers').update(row).eq('id', id)),
     ...plan.packageUpdates.map(({ id, ...row }) => adminClient.from('packages').update(row).eq('id', id)),

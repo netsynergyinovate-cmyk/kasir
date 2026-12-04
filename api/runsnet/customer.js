@@ -6,8 +6,10 @@ import {
   fetchCustomerFormOptions,
   fetchProfilePrice,
   updateRunsnetCustomer,
+  readRunsnetCustomer,
 } from '../_lib/runsnetClient.js';
 import { buildCustomerPayload, validateCustomerForm } from '../../src/utils/runsnetCustomerForm.js';
+import { fillFromRunsnetForm } from '../../src/utils/runsnetCustomers.js';
 
 // Digabung dari 4 endpoint terpisah (find-customer, add-customer, customer-form-options,
 // customer-profile-price) ke satu file — Vercel Hobby plan cuma boleh maksimal 12 Serverless
@@ -80,14 +82,49 @@ async function handleUpdateCustomers(req, res, session) {
   res.status(200).json({ success: true, results });
 }
 
+const PULL_LABELS = { pppoe_id: 'PPPoE', phone: 'no HP', address: 'alamat', lat: 'titik', price: 'harga', due_date: 'jatuh tempo' };
+
+// Lengkapi pelanggan Kasir dari form Edit Runsnet (maks 5 per panggilan): hanya kolom Kasir yang masih kosong
+// yang diisi. Berhenti di error pertama.
+async function handlePullDetails(req, res, session, adminClient) {
+  const list = Array.isArray(req.body?.custids) ? req.body.custids.slice(0, 5) : [];
+  const results = [];
+  for (const raw of list) {
+    const custid = String(raw || '').trim();
+    if (!custid) continue;
+    try {
+      const fields = await readRunsnetCustomer(session, custid);
+      if (!fields) { results.push({ custid, status: 'not_found', message: 'Tidak ada di Runsnet.' }); continue; }
+      const { data: kasir, error } = await adminClient.from('customers').select('id, pppoe_id, phone, address, lat, lng, price, due_date').eq('custid', custid);
+      if (error) throw error;
+      if (!kasir?.length) { results.push({ custid, status: 'not_found', message: 'Tidak ada di Kasir.' }); continue; }
+      const labels = new Set();
+      for (const row of kasir) {
+        const patch = fillFromRunsnetForm(row, fields);
+        if (!Object.keys(patch).length) continue;
+        const { error: upErr } = await adminClient.from('customers').update(patch).eq('id', row.id);
+        if (upErr) throw upErr;
+        Object.keys(patch).forEach((k) => PULL_LABELS[k] && labels.add(PULL_LABELS[k]));
+      }
+      results.push(labels.size ? { custid, status: 'filled', message: `Dilengkapi: ${[...labels].join(', ')}` } : { custid, status: 'unchanged', message: 'Sudah lengkap / Runsnet juga kosong.' });
+    } catch (err) {
+      results.push({ custid, status: 'error', message: err.message });
+      res.status(200).json({ success: false, stopped: true, results });
+      return;
+    }
+  }
+  res.status(200).json({ success: true, results });
+}
+
 const ACTIONS = {
   'form-options': handleFormOptions,
   'profile-price': handleProfilePrice,
   'add-customer': handleAddCustomer,
   'find-customer': handleFindCustomer,
   'update-customers': handleUpdateCustomers,
+  'pull-details': handlePullDetails,
 };
-const ACTION_PERMISSION = { 'update-customers': 'customers.edit' }; // lainnya: customers.create
+const ACTION_PERMISSION = { 'update-customers': 'customers.edit', 'pull-details': 'customers.edit' }; // lainnya: customers.create
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -109,7 +146,7 @@ export default async function handler(req, res) {
 
   try {
     const session = await getRunsnetSession(adminClient);
-    await action(req, res, session);
+    await action(req, res, session, adminClient);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
