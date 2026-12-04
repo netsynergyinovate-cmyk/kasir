@@ -5,11 +5,12 @@ import {
   Search, PlusCircle, Wifi, Trash2, Pencil, MapPin, LayoutGrid, List,
   Calendar, RefreshCw, Key, Phone, Network, ShieldCheck, CheckCircle2,
   ExternalLink, Info, X, MessageSquare, CreditCard, Navigation,
-  AlertCircle, Filter, ChevronDown, User, Clock, Send, Download, UploadCloud
+  AlertCircle, Filter, ChevronDown, User, Clock, Send, Download, UploadCloud, DownloadCloud
 } from 'lucide-react';
 import EditCustomerModal from '../components/EditCustomerModal';
 import RunsnetCustomerPicker from '../components/RunsnetCustomerPicker';
 import RunsnetPushModal from '../components/RunsnetPushModal';
+import RunsnetPullModal from '../components/RunsnetPullModal';
 import { formatRupiah } from '../utils/format';
 import { TONE_BADGE_CLASSES, isPaidThisMonth } from '../utils/visits';
 import { formatDueReminderMessage } from '../utils/whatsappTemplates';
@@ -86,6 +87,7 @@ const Pelanggan = ({
   const [isSyncing, setIsSyncing] = useState(false);
   const [showRunsnetPicker, setShowRunsnetPicker] = useState(false);
   const [showRunsnetPush, setShowRunsnetPush] = useState(false);
+  const [showRunsnetPull, setShowRunsnetPull] = useState(false);
 
   // Tab & Filter States yang tersimpan presisten (URL param & LocalStorage)
   const [activeTab, setActiveTab] = useState(() => {
@@ -645,13 +647,26 @@ const Pelanggan = ({
             </div>
           )}
 
-          {/* Push Kasir -> Runsnet: nama, no HP & titik semua pelanggan (RunsnetPushModal) */}
+          {/* Runsnet -> Kasir: lengkapi PPPoE/HP/alamat/titik/harga/jatuh tempo yang kosong (RunsnetPullModal) */}
+          {can('customers.edit') && (
+            <button
+              type="button"
+              onClick={() => setShowRunsnetPull(true)}
+              className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+              title="Isi PPPoE, HP, alamat, titik, harga & jatuh tempo yang kosong dari Runsnet"
+            >
+              <DownloadCloud size={14} />
+              <span>Lengkapi dari Runsnet</span>
+            </button>
+          )}
+
+          {/* Push Kasir -> Runsnet: nama, no HP & titik yang diedit di Kasir (RunsnetPushModal) */}
           {can('customers.edit') && (
             <button
               type="button"
               onClick={() => setShowRunsnetPush(true)}
               className="bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
-              title="Push nama, no HP & titik semua pelanggan ke Runsnet"
+              title="Push nama, no HP & titik yang diedit di Kasir ke Runsnet"
             >
               <UploadCloud size={14} />
               <span>Push Runsnet</span>
@@ -1086,6 +1101,9 @@ const Pelanggan = ({
 
                     {/* Status Pills: PPPoE, E-Billing, Lunas/Belum Bayar */}
                     <div className="flex flex-wrap gap-1 mt-1.5">
+                      {cust.custid && (
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-gray-100 text-gray-700 border border-gray-200">ID {cust.custid}</span>
+                      )}
                       {pppoe && (
                         <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-blue-50 text-blue-700 border border-blue-100 max-w-[100px] truncate">
                           <Key size={8} className="text-blue-500 shrink-0" />
@@ -1284,6 +1302,9 @@ const Pelanggan = ({
                               <Wifi size={10} className="text-blue-500 shrink-0" />
                               <span className="truncate max-w-[90px] sm:max-w-[130px]">{cust.package || 'Net Home'}</span>
                             </span>
+                            {cust.custid && (
+                              <span className="text-[9px] font-mono font-bold text-gray-700 bg-gray-100 px-1 rounded border border-gray-200">ID {cust.custid}</span>
+                            )}
                             {pppoe && (
                               <span className="inline-flex items-center gap-0.5 text-[9px] font-mono font-bold text-blue-700 bg-blue-50 px-1 py-0.2 rounded border border-blue-100 truncate max-w-[85px] sm:max-w-[110px]" title={pppoe}>
                                 <Key size={8} className="text-blue-500 shrink-0" />
@@ -1730,6 +1751,9 @@ const Pelanggan = ({
         />
       )}
 
+      {showRunsnetPull && (
+        <RunsnetPullModal customers={customers} session={session} onClose={() => setShowRunsnetPull(false)} onDone={onRunsnetImported} />
+      )}
       {showRunsnetPush && (
         <RunsnetPushModal customers={customers} session={session} onClose={() => setShowRunsnetPush(false)} />
       )}

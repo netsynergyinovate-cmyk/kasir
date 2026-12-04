@@ -629,6 +629,16 @@ async function loadEditForm(cookie, editHref) {
   return { url, fields, csrfToken: (html.match(/<meta name="csrf-token" content="([^"]+)"/) || [])[1] || null };
 }
 
+// Isi form Edit pelanggan Runsnet (hanya baca, tidak menyimpan apa pun). null = tidak ada di Runsnet.
+export async function readRunsnetCustomer({ cookie, menu }, custid) {
+  const row = (await findCustomersByName({ cookie, menu }, custid)).find((c) => c.custid === custid);
+  if (!row) return null;
+  if (!row.editHref) throw new Error('Tombol Edit pelanggan tidak ditemukan di daftar Runsnet.');
+  const { fields } = await loadEditForm(cookie, row.editHref);
+  if (fields.pac_code !== custid) throw new Error(`Form Runsnet milik ${fields.pac_code}, bukan ${custid}; dibatalkan.`);
+  return fields;
+}
+
 // Menulis nama, no HP & titik koordinat dari Kasir ke pelanggan Runsnet (form Edit asli, kolom lain dikirim
 // apa adanya seperti menekan Simpan tanpa mengubah). Tidak mengirim apa pun bila nilainya sudah sama.
 // Sesudah kirim, form dibuka lagi: SEMUA kolom harus persis seperti yang dikirim, kalau tidak -> error
