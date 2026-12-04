@@ -17,7 +17,8 @@ const logError = (log) => {
 };
 
 const INFO_TEXT = [
-  'Admin menerima WA berisi daftar pelanggan ISOLIR miliknya (sesuai akses pelanggan admin; admin tanpa batasan menerima semua) yang belum ada transaksi bulan ini, lengkap dengan alamat, paket, nomor HP, ODP dan titik GPS.',
+  'Admin menerima WA berisi daftar pelanggan miliknya (sesuai akses pelanggan admin; admin tanpa batasan menerima semua) yang ISOLIR HARI INI dan belum ada transaksi bulan ini, lengkap dengan alamat, paket, nomor HP, ODP dan titik GPS.',
+  'Isolir hari ini = tanggal jatuh tempo pelanggan hari ini, atau status NOC baru berubah jadi isolir hari ini. Isolir hari Senin hanya diingatkan pada hari Senin itu; yang sudah bayar otomatis keluar dari daftar.',
   'Otomatis: bila saklar Otomatis admin aktif, dikirim tiap 3 jam (07.00, 10.00, 13.00, 16.00, 19.00 WIB) selama masih ada yang belum bayar. Jadwal bisa terlambat beberapa menit.',
   'Pelanggan yang Diingatkan: tekan Pilih Pelanggan lalu centang pelanggan mana saja (dari semua pelanggan). Hanya yang dicentang yang diingatkan, dan baru dikirim saat statusnya ISOLIR & belum bayar bulan ini.',
   'Riwayat Pengiriman: ketuk baris untuk melihat isi pesan yang dikirim.',
@@ -179,7 +180,7 @@ export default function AdminIsolirReminderPanel({ customers = [], transactions 
           <p className="text-xs font-black text-gray-700">Pelanggan yang Diingatkan</p>
           <p className="text-[10px] text-gray-500">
             {pickSupported
-              ? `${picked.length} dipilih · ${pickedDue} sedang isolir belum bayar`
+              ? `${picked.length} dipilih · ${pickedDue} isolir hari ini belum bayar`
               : 'Belum bisa memilih: jalankan supabase_isolir_reminder.sql. Sementara semua isolir ikut.'}
           </p>
         </div>
@@ -195,7 +196,7 @@ export default function AdminIsolirReminderPanel({ customers = [], transactions 
 
       {showPicker && (
         <SheetModal title={`Pilih Pelanggan (${picked.length} dipilih)`} onClose={() => setShowPicker(false)}>
-          <p className="text-[10px] text-gray-500 -mt-2">Hanya pelanggan yang dicentang yang diingatkan ke admin, dan baru dikirim saat statusnya ISOLIR & belum bayar bulan ini.</p>
+          <p className="text-[10px] text-gray-500 -mt-2">Hanya pelanggan yang dicentang yang diingatkan ke admin, dan hanya pada hari dia ISOLIR (jatuh tempo / mulai isolir hari ini) selama belum bayar.</p>
           <div className="relative">
             <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
@@ -207,7 +208,7 @@ export default function AdminIsolirReminderPanel({ customers = [], transactions 
             />
           </div>
           <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold">
-            {[['all', `Semua (${customers.length})`], ['picked', `Dipilih (${picked.length})`], ['due', `Isolir belum bayar (${due.length})`]].map(([key, label]) => (
+            {[['all', `Semua (${customers.length})`], ['picked', `Dipilih (${picked.length})`], ['due', `Isolir hari ini (${due.length})`]].map(([key, label]) => (
               <button key={key} type="button" onClick={() => setPickerFilter(key)} className={`px-2 py-1 rounded-md ${pickerFilter === key ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>{label}</button>
             ))}
             <span className="flex-1" />
@@ -219,8 +220,8 @@ export default function AdminIsolirReminderPanel({ customers = [], transactions 
             {pickerList.map((c) => {
               const key = String(c.id);
               const badge = dueIds.has(key)
-                ? ['Isolir · belum bayar', 'bg-rose-50 text-rose-700']
-                : isIsolir(c) ? ['Isolir · sudah bayar', 'bg-amber-50 text-amber-700'] : ['Aktif', 'bg-gray-100 text-gray-500'];
+                ? ['Isolir hari ini', 'bg-rose-50 text-rose-700']
+                : isIsolir(c) ? ['Isolir', 'bg-amber-50 text-amber-700'] : ['Aktif', 'bg-gray-100 text-gray-500'];
               return (
                 <label key={key} className="flex items-start gap-2 py-1.5 px-1 cursor-pointer hover:bg-gray-50 rounded-md">
                   <input type="checkbox" checked={pickedSet.has(key)} onChange={() => toggleCustomer(c.id)} className="mt-0.5 accent-blue-600" />
@@ -254,7 +255,7 @@ export default function AdminIsolirReminderPanel({ customers = [], transactions 
                 <div className="min-w-0">
                   <p className="font-bold text-sm text-gray-900 truncate">{admin.full_name || 'Admin'}</p>
                   <p className={`text-[11px] font-semibold ${list.length ? 'text-rose-600' : 'text-emerald-600'}`}>
-                    {list.length ? `${list.length} pelanggan isolir belum bayar` : 'Tidak ada isolir belum bayar'}
+                    {list.length ? `${list.length} pelanggan isolir hari ini belum bayar` : 'Tidak ada isolir hari ini'}
                   </p>
                 </div>
                 <label className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-500 shrink-0">
