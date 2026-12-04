@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { UserPlus, Send, Loader2, CheckCircle2, XCircle, ArrowLeft, ArrowRight, Copy, Check } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { validateCustomerForm, validateStepFields, SUPPORTED_BRANCHES } from '../utils/runsnetCustomerForm';
+import { validateCustomerForm, validateStepFields, SUPPORTED_BRANCHES, buildKasirCustomer } from '../utils/runsnetCustomerForm';
+import { notifySaved } from '../utils/savedToast';
 import LocationPicker from '../components/LocationPicker';
 import KtpScanner from '../components/KtpScanner';
 
@@ -50,7 +51,7 @@ const emptyForm = {
 // field terkait dikerjakan bersama-sama dan Username/Secret Access (jarang diisi manual) gak
 // tenggelam di tengah form. "Lanjut" dikunci sampai field wajib tahap itu keisi (validateStepFields);
 // validateCustomerForm (semua field) tetap jadi pengaman terakhir sebelum kirim ke Runsnet.
-const TambahPelangganRunsnet = ({ session }) => {
+const TambahPelangganRunsnet = ({ session, onSaved }) => {
   const navigate = useNavigate();
   const [form, setForm] = useState(emptyForm);
   const [step, setStep] = useState(1);
@@ -177,8 +178,23 @@ const TambahPelangganRunsnet = ({ session }) => {
         } catch {
           // Diamkan — pencarian Customer ID gagal, layar sukses tetap tampil dengan catatan cek manual.
         }
+        // Simpan juga ke Kasir dengan isian lengkap; pelanggan yang sudah ada (custid sama) diperbarui, bukan dobel.
+        let kasirError = null;
+        try {
+          const row = buildKasirCustomer(form, { custId, packageName: profiles.find((p) => p.value === form.profileValue)?.label, coord: coordValue });
+          if (custId) {
+            const { data: existing } = await supabase.from('customers').select('id').eq('custid', custId).limit(1);
+            if (existing?.[0]) row.id = existing[0].id;
+          }
+          const { error } = await supabase.from('customers').upsert(row);
+          kasirError = error?.message || null;
+        } catch (err) {
+          kasirError = err.message;
+        }
+        if (!kasirError) { notifySaved('Pelanggan tersimpan di Runsnet & Kasir'); onSaved?.(); }
         setSuccessInfo({
           nama: form.nama,
+          kasirError,
           custId,
           matchCount,
           // Konvensi Runsnet saat Username/Secret Access dikosongkan: username = "<CustomerID>@runsnet.id",
@@ -232,6 +248,9 @@ const TambahPelangganRunsnet = ({ session }) => {
             <CheckCircle2 size={44} className="text-emerald-600" />
             <h3 className="text-lg font-black text-gray-900">Pelanggan Terdaftar!</h3>
             <p className="text-xs text-gray-500">&quot;{successInfo.nama}&quot; berhasil dikirim ke Runsnet.</p>
+            {successInfo.kasirError
+              ? <p className="text-xs text-red-600 bg-red-50 rounded-lg p-2">Gagal menyimpan ke Kasir: {successInfo.kasirError}. Pelanggan akan masuk lewat sinkron Runsnet, tapi no HP/alamat/titik perlu diisi lewat Edit.</p>
+              : <p className="text-xs text-emerald-700">Data lengkap (HP, alamat, titik, paket, harga) juga tersimpan di Kasir.</p>}
           </div>
 
           <div className="bg-white p-5 rounded-3xl shadow-sm border border-gray-100 space-y-3">
