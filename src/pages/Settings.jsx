@@ -1070,7 +1070,7 @@ const Settings = ({
               )}
               {onSyncNoc && (
                 <p className="text-[10px] text-gray-400">
-                  Otomatis tiap 5 menit selama aplikasi terbuka. Titik, alamat, ODP, status online & isolir diambil dari NOC; semua pelanggan Kasir dikirim ke menu "Pelanggan dari Kasir" di NOC.
+                  Otomatis tiap 5 menit selama aplikasi terbuka. Titik, alamat, ODP, status online & isolir diambil dari NOC, kecuali titik/alamat/ODP yang baru diedit di Kasir: editan itu dipertahankan dan titik/alamatnya ikut mengubah NOC. Semua pelanggan Kasir dikirim ke menu "Pelanggan dari Kasir" di NOC.
                 </p>
               )}
 
