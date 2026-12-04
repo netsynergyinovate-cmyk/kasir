@@ -1059,7 +1059,7 @@ export default function App() {
   return (
     <div className={`min-h-screen font-sans ${receiptToView || instansiReceiptToView ? 'print-container' : ''} ${isWebView ? 'web-view lg:h-screen lg:overflow-hidden lg:flex lg:flex-col' : ''}`}>
       
-      <div className={`flex-1 relative flex flex-col print:hidden ${isWebView ? 'lg:pl-[280px] lg:min-h-0' : ''}`}>
+      <div className={`flex-1 relative flex flex-col print:hidden ${isWebView ? 'lg:pl-[21.5rem] lg:min-h-0' : ''}`}>
         
         <div className="sticky top-0 z-10 shrink-0">
         {previewAsAdmin && (

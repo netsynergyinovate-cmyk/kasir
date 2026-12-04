@@ -67,9 +67,10 @@ html {
     max-width: none;
     box-shadow: none;
   }
-  /* Tampilan web lebih ringkas: ukuran dasar 13px, semua ukuran berbasis rem ikut mengecil. */
+  /* Tampilan web berskala mengikuti lebar layar: 13px di lebar ~1366px, ikut naik/turun saat lebar atau zoom
+     berubah (dibatasi 12–20px). Semua ukuran berbasis rem (jarak, kartu, tombol) ikut berskala. */
   html:has(.web-view) {
-    font-size: 13px;
+    font-size: clamp(12px, calc(100vw / 105), 20px);
   }
 }
 
@@ -345,4 +346,125 @@ html {
 }
 @keyframes routeFlow {
   to { stroke-dashoffset: -15; }
+}
+
+/* Web: teks & ikon berukuran piksel ikut berskala bersama ukuran dasar (N px pada dasar 13px). Hanya tampilan web. */
+@media (min-width: 1024px) {
+  @layer utilities {
+    .web-view .text-\[7px\] { font-size: calc(7rem / 13); }
+    .web-view .text-\[7\.5px\] { font-size: calc(7.5rem / 13); }
+    .web-view .text-\[8px\] { font-size: calc(8rem / 13); }
+    .web-view .text-\[9px\] { font-size: calc(9rem / 13); }
+    .web-view .text-\[10px\] { font-size: calc(10rem / 13); }
+    .web-view .text-\[11px\] { font-size: calc(11rem / 13); }
+    .web-view .text-\[12px\] { font-size: calc(12rem / 13); }
+    .web-view .text-\[13px\] { font-size: calc(13rem / 13); }
+    .web-view .text-\[14px\] { font-size: calc(14rem / 13); }
+    .web-view .text-\[15px\] { font-size: calc(15rem / 13); }
+    .web-view .text-\[16px\] { font-size: calc(16rem / 13); }
+    .web-view .text-\[17px\] { font-size: calc(17rem / 13); }
+    .web-view .text-\[18px\] { font-size: calc(18rem / 13); }
+    .web-view .text-\[20px\] { font-size: calc(20rem / 13); }
+    .web-view .text-\[22px\] { font-size: calc(22rem / 13); }
+    .web-view .text-\[24px\] { font-size: calc(24rem / 13); }
+    .web-view .text-\[32px\] { font-size: calc(32rem / 13); }
+    .web-view .sm\:text-\[7px\] { font-size: calc(7rem / 13); }
+    .web-view .sm\:text-\[7\.5px\] { font-size: calc(7.5rem / 13); }
+    .web-view .sm\:text-\[8px\] { font-size: calc(8rem / 13); }
+    .web-view .sm\:text-\[9px\] { font-size: calc(9rem / 13); }
+    .web-view .sm\:text-\[10px\] { font-size: calc(10rem / 13); }
+    .web-view .sm\:text-\[11px\] { font-size: calc(11rem / 13); }
+    .web-view .sm\:text-\[12px\] { font-size: calc(12rem / 13); }
+    .web-view .sm\:text-\[13px\] { font-size: calc(13rem / 13); }
+    .web-view .sm\:text-\[14px\] { font-size: calc(14rem / 13); }
+    .web-view .sm\:text-\[15px\] { font-size: calc(15rem / 13); }
+    .web-view .sm\:text-\[16px\] { font-size: calc(16rem / 13); }
+    .web-view .sm\:text-\[17px\] { font-size: calc(17rem / 13); }
+    .web-view .sm\:text-\[18px\] { font-size: calc(18rem / 13); }
+    .web-view .sm\:text-\[20px\] { font-size: calc(20rem / 13); }
+    .web-view .sm\:text-\[22px\] { font-size: calc(22rem / 13); }
+    .web-view .sm\:text-\[24px\] { font-size: calc(24rem / 13); }
+    .web-view .sm\:text-\[32px\] { font-size: calc(32rem / 13); }
+    .web-view .md\:text-\[7px\] { font-size: calc(7rem / 13); }
+    .web-view .md\:text-\[7\.5px\] { font-size: calc(7.5rem / 13); }
+    .web-view .md\:text-\[8px\] { font-size: calc(8rem / 13); }
+    .web-view .md\:text-\[9px\] { font-size: calc(9rem / 13); }
+    .web-view .md\:text-\[10px\] { font-size: calc(10rem / 13); }
+    .web-view .md\:text-\[11px\] { font-size: calc(11rem / 13); }
+    .web-view .md\:text-\[12px\] { font-size: calc(12rem / 13); }
+    .web-view .md\:text-\[13px\] { font-size: calc(13rem / 13); }
+    .web-view .md\:text-\[14px\] { font-size: calc(14rem / 13); }
+    .web-view .md\:text-\[15px\] { font-size: calc(15rem / 13); }
+    .web-view .md\:text-\[16px\] { font-size: calc(16rem / 13); }
+    .web-view .md\:text-\[17px\] { font-size: calc(17rem / 13); }
+    .web-view .md\:text-\[18px\] { font-size: calc(18rem / 13); }
+    .web-view .md\:text-\[20px\] { font-size: calc(20rem / 13); }
+    .web-view .md\:text-\[22px\] { font-size: calc(22rem / 13); }
+    .web-view .md\:text-\[24px\] { font-size: calc(24rem / 13); }
+    .web-view .md\:text-\[32px\] { font-size: calc(32rem / 13); }
+    .web-view .web\:text-\[7px\] { font-size: calc(7rem / 13); }
+    .web-view .web\:text-\[7\.5px\] { font-size: calc(7.5rem / 13); }
+    .web-view .web\:text-\[8px\] { font-size: calc(8rem / 13); }
+    .web-view .web\:text-\[9px\] { font-size: calc(9rem / 13); }
+    .web-view .web\:text-\[10px\] { font-size: calc(10rem / 13); }
+    .web-view .web\:text-\[11px\] { font-size: calc(11rem / 13); }
+    .web-view .web\:text-\[12px\] { font-size: calc(12rem / 13); }
+    .web-view .web\:text-\[13px\] { font-size: calc(13rem / 13); }
+    .web-view .web\:text-\[14px\] { font-size: calc(14rem / 13); }
+    .web-view .web\:text-\[15px\] { font-size: calc(15rem / 13); }
+    .web-view .web\:text-\[16px\] { font-size: calc(16rem / 13); }
+    .web-view .web\:text-\[17px\] { font-size: calc(17rem / 13); }
+    .web-view .web\:text-\[18px\] { font-size: calc(18rem / 13); }
+    .web-view .web\:text-\[20px\] { font-size: calc(20rem / 13); }
+    .web-view .web\:text-\[22px\] { font-size: calc(22rem / 13); }
+    .web-view .web\:text-\[24px\] { font-size: calc(24rem / 13); }
+    .web-view .web\:text-\[32px\] { font-size: calc(32rem / 13); }
+    /* Varian bernama (sm:/web: text-xs dst.) tetap menang atas aturan piksel di atas, seperti urutan Tailwind. */
+    .web-view .sm\:text-xs { font-size: var(--text-xs); line-height: var(--tw-leading, var(--text-xs--line-height)); }
+    .web-view .sm\:text-sm { font-size: var(--text-sm); line-height: var(--tw-leading, var(--text-sm--line-height)); }
+    .web-view .sm\:text-base { font-size: var(--text-base); line-height: var(--tw-leading, var(--text-base--line-height)); }
+    .web-view .sm\:text-lg { font-size: var(--text-lg); line-height: var(--tw-leading, var(--text-lg--line-height)); }
+    .web-view .sm\:text-xl { font-size: var(--text-xl); line-height: var(--tw-leading, var(--text-xl--line-height)); }
+    .web-view .sm\:text-2xl { font-size: var(--text-2xl); line-height: var(--tw-leading, var(--text-2xl--line-height)); }
+    .web-view .sm\:text-3xl { font-size: var(--text-3xl); line-height: var(--tw-leading, var(--text-3xl--line-height)); }
+    .web-view .md\:text-xs { font-size: var(--text-xs); line-height: var(--tw-leading, var(--text-xs--line-height)); }
+    .web-view .md\:text-sm { font-size: var(--text-sm); line-height: var(--tw-leading, var(--text-sm--line-height)); }
+    .web-view .md\:text-base { font-size: var(--text-base); line-height: var(--tw-leading, var(--text-base--line-height)); }
+    .web-view .md\:text-lg { font-size: var(--text-lg); line-height: var(--tw-leading, var(--text-lg--line-height)); }
+    .web-view .md\:text-xl { font-size: var(--text-xl); line-height: var(--tw-leading, var(--text-xl--line-height)); }
+    .web-view .md\:text-2xl { font-size: var(--text-2xl); line-height: var(--tw-leading, var(--text-2xl--line-height)); }
+    .web-view .md\:text-3xl { font-size: var(--text-3xl); line-height: var(--tw-leading, var(--text-3xl--line-height)); }
+    .web-view .web\:text-xs { font-size: var(--text-xs); line-height: var(--tw-leading, var(--text-xs--line-height)); }
+    .web-view .web\:text-sm { font-size: var(--text-sm); line-height: var(--tw-leading, var(--text-sm--line-height)); }
+    .web-view .web\:text-base { font-size: var(--text-base); line-height: var(--tw-leading, var(--text-base--line-height)); }
+    .web-view .web\:text-lg { font-size: var(--text-lg); line-height: var(--tw-leading, var(--text-lg--line-height)); }
+    .web-view .web\:text-xl { font-size: var(--text-xl); line-height: var(--tw-leading, var(--text-xl--line-height)); }
+    .web-view .web\:text-2xl { font-size: var(--text-2xl); line-height: var(--tw-leading, var(--text-2xl--line-height)); }
+    .web-view .web\:text-3xl { font-size: var(--text-3xl); line-height: var(--tw-leading, var(--text-3xl--line-height)); }
+  }
+  /* Lapisan base: kelas ukuran Tailwind (w-4 h-4, dll.) pada ikon tetap menang. */
+  @layer base {
+    .web-view svg.lucide[width="7"] { width: calc(7rem / 13); height: calc(7rem / 13); }
+    .web-view svg.lucide[width="8"] { width: calc(8rem / 13); height: calc(8rem / 13); }
+    .web-view svg.lucide[width="9"] { width: calc(9rem / 13); height: calc(9rem / 13); }
+    .web-view svg.lucide[width="10"] { width: calc(10rem / 13); height: calc(10rem / 13); }
+    .web-view svg.lucide[width="11"] { width: calc(11rem / 13); height: calc(11rem / 13); }
+    .web-view svg.lucide[width="12"] { width: calc(12rem / 13); height: calc(12rem / 13); }
+    .web-view svg.lucide[width="13"] { width: calc(13rem / 13); height: calc(13rem / 13); }
+    .web-view svg.lucide[width="14"] { width: calc(14rem / 13); height: calc(14rem / 13); }
+    .web-view svg.lucide[width="15"] { width: calc(15rem / 13); height: calc(15rem / 13); }
+    .web-view svg.lucide[width="16"] { width: calc(16rem / 13); height: calc(16rem / 13); }
+    .web-view svg.lucide[width="17"] { width: calc(17rem / 13); height: calc(17rem / 13); }
+    .web-view svg.lucide[width="18"] { width: calc(18rem / 13); height: calc(18rem / 13); }
+    .web-view svg.lucide[width="20"] { width: calc(20rem / 13); height: calc(20rem / 13); }
+    .web-view svg.lucide[width="22"] { width: calc(22rem / 13); height: calc(22rem / 13); }
+    .web-view svg.lucide[width="24"] { width: calc(24rem / 13); height: calc(24rem / 13); }
+    .web-view svg.lucide[width="26"] { width: calc(26rem / 13); height: calc(26rem / 13); }
+    .web-view svg.lucide[width="28"] { width: calc(28rem / 13); height: calc(28rem / 13); }
+    .web-view svg.lucide[width="30"] { width: calc(30rem / 13); height: calc(30rem / 13); }
+    .web-view svg.lucide[width="32"] { width: calc(32rem / 13); height: calc(32rem / 13); }
+    .web-view svg.lucide[width="36"] { width: calc(36rem / 13); height: calc(36rem / 13); }
+    .web-view svg.lucide[width="40"] { width: calc(40rem / 13); height: calc(40rem / 13); }
+    .web-view svg.lucide[width="44"] { width: calc(44rem / 13); height: calc(44rem / 13); }
+  }
 }
