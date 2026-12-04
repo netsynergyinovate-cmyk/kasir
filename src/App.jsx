@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { Menu, Building2, Search, LogOut, Lock } from 'lucide-react';
 import { supabase, testConnection } from './lib/supabase';
+import { askWaPhone, isWaPhone } from './utils/askWaPhone';
 import { formatRupiah } from './utils/format';
 import { sendPaymentToBillingSystem } from './utils/billingApi';
 import { isPathAllowedForRole, hasPermission, ADMIN_DEFAULT_PATH } from './utils/permissions';
@@ -726,7 +727,12 @@ export default function App() {
           (custId && (c.id === custId || c.custid === custId)) || 
           (c.name && newTrx.customerName && c.name.trim().toLowerCase() === newTrx.customerName.trim().toLowerCase())
         );
-        const custPhone = targetCust?.phone || newTrx.customerPhone || newTrx.phone;
+        let custPhone = targetCust?.phone || newTrx.customerPhone || newTrx.phone;
+        // Nomor kosong dulu dilewati diam-diam (bukti bayar tidak terkirim): kini kasir diminta mengetik nomornya.
+        if (!isWaPhone(custPhone)) {
+          custPhone = await askWaPhone(targetCust, targetCust?.name || newTrx.customerName);
+          if (custPhone && targetCust?.id) setCustomers(prev => prev.map(c => c.id === targetCust.id ? { ...c, phone: custPhone } : c));
+        }
         if (custPhone) {
           fetch('/api/whatsapp', {
             method: 'POST',
@@ -737,7 +743,7 @@ export default function App() {
             body: JSON.stringify({
               action: 'send-invoice',
               transaction: newTrx,
-              customer: targetCust || { name: newTrx.customerName, phone: custPhone },
+              customer: { ...(targetCust || { name: newTrx.customerName }), phone: custPhone },
               companyInfo,
               senderName: session?.profile?.full_name || 'Admin Kasir'
             })
@@ -748,11 +754,11 @@ export default function App() {
               console.log('✅ Invoice WhatsApp terkirim ke', custPhone);
               showNotification('Invoice WA Terkirim', `Invoice terkirim ke ${targetCust?.name || newTrx.customerName}`);
             } else {
-              console.warn('Gagal kirim invoice WA:', data.error || data);
+              alert(`Bukti pembayaran ${targetCust?.name || newTrx.customerName} GAGAL dikirim lewat WhatsApp: ${data.error || data.body?.error || `HTTP ${res.status}`}. Kirim ulang dari struk (tombol WA).`);
             }
           })
           .catch((err) => {
-            console.warn('Koneksi kirim WA invoice error:', err.message);
+            alert(`Bukti pembayaran ${targetCust?.name || newTrx.customerName} GAGAL dikirim lewat WhatsApp: ${err.message}. Kirim ulang dari struk (tombol WA).`);
           });
         }
       }

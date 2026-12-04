@@ -36,6 +36,8 @@ export function planNocSync(kasirRows, nocRows, now = new Date().toISOString()) 
       noc_online: Boolean(n.isOnline),
       noc_isolir: n.billingStatus === 'isolir',
     };
+    // Nomor WA terdaftar di NOC (bot, nomor utama dulu) hanya MENGISI nomor Kasir yang kosong, tidak pernah menimpa.
+    if (!String(c.phone || '').trim() && Array.isArray(n.phones) && n.phones[0]) next.phone = String(n.phones[0]);
     if (Object.keys(next).some((k) => next[k] !== (c[k] ?? null))) {
       updates.push({ id: c.id, name: c.name, ...next, noc_synced_at: now });
     }

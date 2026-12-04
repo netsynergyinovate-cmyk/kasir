@@ -20,6 +20,15 @@ describe('sinkron NOC', () => {
     expect(updates).toEqual([]);
   });
 
+  it('nomor WA NOC hanya mengisi nomor Kasir yang kosong', () => {
+    const [fill] = planNocSync([kasir({ phone: '' })], [noc({ phones: ['6281200002288', '6281300000000'] })], 'T').updates;
+    expect(fill.phone).toBe('6281200002288');
+    const keep = planNocSync([kasir({ phone: '0812999' })], [noc({ phones: ['6281200002288'] })], 'T').updates;
+    expect(keep[0]).not.toHaveProperty('phone');
+    const none = planNocSync([kasir({ phone: null, lat: -6.2, lng: 106.8, address: 'Jl NOC', odp_name: 'ODP-1', noc_customer_id: 'n1', noc_online: true, noc_isolir: false })], [noc({ phones: [] })]);
+    expect(none.updates).toEqual([]);
+  });
+
   it('membentuk kiriman yang lolos validator NOC', () => {
     expect(toNocCustomer({ id: 'k1', name: ' Budi ', custid: 'budi01@net', price: '150000.6', lat: 95, lng: 106, status: 'aktif', phone: '' }))
       .toEqual({ kasirId: 'k1', name: 'Budi', phone: null, address: null, packageName: null, price: 150001,
