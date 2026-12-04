@@ -890,14 +890,22 @@ export default function App() {
           serial_number: updatedCustomer.serial_number || updatedCustomer.serialNumber || null,
           router_name: updatedCustomer.router_name || updatedCustomer.routerName || null,
           price: updatedCustomer.price ? Number(updatedCustomer.price) : null,
-          due_date: updatedCustomer.dueDate || updatedCustomer.due_date
+          due_date: Number(updatedCustomer.dueDate ?? updatedCustomer.due_date) || null,
+          ...(updatedCustomer.status ? { status: updatedCustomer.status } : {}),
+          ...('odp_name' in updatedCustomer ? { odp_name: updatedCustomer.odp_name || null } : {}),
+          // Titik dari form edit (peta / link Google Maps / GPS); null = titik dihapus.
+          ...('lat' in updatedCustomer ? { lat: updatedCustomer.lat ?? null, lng: updatedCustomer.lng ?? null } : {}),
         })
         .eq('id', updatedCustomer.id);
 
-      if (error) console.warn('Update customer note:', error.message);
-      
+      if (error) {
+        alert('Gagal menyimpan data pelanggan: ' + error.message);
+        return;
+      }
+
       // Update local state
-      setCustomers(prev => prev.map(c => c.id === updatedCustomer.id ? { ...c, ...updatedCustomer } : c));
+      const dueDate = Number(updatedCustomer.dueDate ?? updatedCustomer.due_date) || null;
+      setCustomers(prev => prev.map(c => c.id === updatedCustomer.id ? { ...c, ...updatedCustomer, due_date: dueDate } : c));
     } catch (e) {
       console.error('Error updating customer:', e);
       alert('Gagal memperbarui data pelanggan!');
