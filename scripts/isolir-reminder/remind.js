@@ -32,7 +32,7 @@ const restAll = async (path) => {
   }
 };
 
-// select=* : tetap jalan walau migrasi supabase_isolir_reminder.sql (isolir_reminder_excluded) belum dijalankan.
+// select=* : tetap jalan walau migrasi supabase_isolir_reminder.sql (isolir_reminder_customers) belum dijalankan.
 const [settings] = await rest('company_settings?select=*&id=eq.1');
 const config = { url: settings?.api_monitoring_url || '', apiKey: settings?.api_monitoring_key || '' };
 if (settings?.whatsapp_enabled === false || !isWaConfigured(config)) {
@@ -49,7 +49,7 @@ const [admins, accessRows, customers, transactions] = await Promise.all([
   restAll(`transactions?select=*&date=gte.${encodeURIComponent(monthStart)}&order=date`),
 ]);
 
-const plan = planAdminReminders({ admins, accessRows, customers, transactions, now, onlyAuto: true, excludedIds: settings?.isolir_reminder_excluded || [] })
+const plan = planAdminReminders({ admins, accessRows, customers, transactions, now, onlyAuto: true, includedIds: settings?.isolir_reminder_customers ?? null })
   .filter((p) => p.customers.length > 0);
 console.log(`${plan.length} admin akan diingatkan.`);
 

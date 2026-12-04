@@ -465,20 +465,23 @@ const Transaksi = ({ customers = [], transactions = [], packages = [], companyIn
           )}
 
           <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
+            {/* Dua pilihan saja, tombol 2 kolom: nilai tetap 'Cash' / 'Transfer Bank' seperti sebelumnya. */}
+            <fieldset className="min-[360px]:col-span-2">
+              <legend className={labelClass}><Wallet size={13} /> Metode Pembayaran</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {[['Cash', 'Tunai', Banknote], ['Transfer Bank', 'Transfer', CreditCard]].map(([value, label, Icon]) => (
+                  <label key={value} className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-sm font-bold text-gray-600 cursor-pointer transition-all has-[:checked]:bg-blue-600 has-[:checked]:border-blue-600 has-[:checked]:text-white has-[:checked]:shadow-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-300">
+                    <input type="radio" name="paymentMethod" value={value} defaultChecked={value === 'Cash'} className="sr-only" />
+                    <Icon size={15} /> {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <div>
               <label className={labelClass}><Calendar size={13} /> Tanggal Cetak</label>
               <input name="printDate" type="date" defaultValue={new Date().toISOString().split('T')[0]} className={`${inputClass} bg-gray-50 px-3 py-2.5 text-sm text-gray-800`} />
             </div>
             <div>
-              <label className={labelClass}><Wallet size={13} /> Metode Pembayaran</label>
-              <select name="paymentMethod" required className={`${inputClass} bg-gray-50 px-3 py-2.5 text-sm text-gray-800`}>
-                <option value="Cash">Tunai (Cash)</option>
-                <option value="Transfer Bank">Transfer Bank</option>
-                <option value="QRIS">QRIS</option>
-                <option value="CS">Bayar via CS</option>
-              </select>
-            </div>
-            <div className="min-[360px]:col-span-2">
               <label className={labelClass}><User size={13} /> Nama Penerima/Kasir</label>
               <input name="cashierName" type="text" defaultValue={defaultCashierName} placeholder="Nama Admin / Kasir" className={`${inputClass} bg-gray-50 px-3 py-2.5 text-sm font-semibold text-gray-800`} />
             </div>

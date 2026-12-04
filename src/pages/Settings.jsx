@@ -23,7 +23,7 @@ import SheetModal from '../components/SheetModal';
 import { resizeImageFile } from '../utils/imageResize';
 import { forceUpdate, BUILD_TIME } from '../utils/appUpdate';
 import { MAP_ICON_TYPES, MAP_ICON_COLORS, getDeterministicColor, getInitials } from '../utils/adminMapIcons';
-import { normalizeAdminAccess, hasPermission } from '../utils/permissions';
+import { normalizeAdminAccess, hasPermission, visibleMenusForRole, PERMISSION_MODULES } from '../utils/permissions';
 
 const parseLogDetail = (detail) => {
   if (!detail) return {};
@@ -115,14 +115,17 @@ const Settings = ({
   const [ebillingLogs, setEbillingLogs] = useState([]);
   const [livePingStatus, setLivePingStatus] = useState(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState(() => {
+  // Tab tersimpan bisa tidak tersedia untuk akun ini (mis. tab superadmin saat "Lihat sebagai Admin");
+  // tab yang dipakai (activeTab) jatuh ke Umum, lihat di bawah TABS.
+  const [selectedTab, setActiveTab] = useState(() => {
     return searchParams.get('tab') || localStorage.getItem('kasir_settings_tab') || 'umum';
   });
 
-  useSearchParamSync(setSearchParams, 'tab', activeTab, 'umum', 'kasir_settings_tab');
+  useSearchParamSync(setSearchParams, 'tab', selectedTab, 'umum', 'kasir_settings_tab');
   const [whatsappTestNumber, setWhatsappTestNumber] = useState('');
   const [showWaTest, setShowWaTest] = useState(false);
   const [showTabMenu, setShowTabMenu] = useState(false);
+  const [showMyAccess, setShowMyAccess] = useState(false);
   const [showWaInbound, setShowWaInbound] = useState(null); // 'info' | 'sim'
   const [isTestingWhatsapp, setIsTestingWhatsapp] = useState(false);
   const [whatsappTestResult, setWhatsappTestResult] = useState(null);
@@ -218,7 +221,7 @@ const Settings = ({
 
   // Membuka tab WhatsApp memulai pengambilan data (dengan indikator loading) lalu polling tiap 8 detik
   useEffect(() => {
-    if (activeTab === 'whatsapp') {
+    if (selectedTab === 'whatsapp') {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- memulai fetch + indikator loading
       loadWhatsappLogs(true);
       const interval = setInterval(() => {
@@ -226,7 +229,7 @@ const Settings = ({
       }, 8000);
       return () => clearInterval(interval);
     }
-  }, [activeTab]);
+  }, [selectedTab]);
 
 
   const currentUser = session?.user;
@@ -267,6 +270,7 @@ const Settings = ({
     ] : []),
   ];
 
+  const activeTab = TABS.some((t) => t.key === selectedTab) ? selectedTab : 'umum';
   const activeTabInfo = TABS.find((t) => t.key === activeTab);
 
   const [isUpdatingApp, setIsUpdatingApp] = useState(false);
@@ -757,6 +761,64 @@ const Settings = ({
                 </div>
               </div>
             </div>
+
+            {!isSuper && (() => {
+              // Ringkasan akses akun admin ini (diatur superadmin di Pengaturan > Admin); hanya dibaca.
+              const access = normalizeAdminAccess(session?.profile?.allowed_paths);
+              const menus = visibleMenusForRole(session?.profile?.role, session?.profile?.allowed_paths);
+              const modules = PERMISSION_MODULES
+                .map((m) => ({ ...m, granted: m.permissions.filter((p) => access.permissions.includes(p.id)) }))
+                .filter((m) => m.granted.length);
+              const wr = access.work_range;
+              return (
+                <div className="pt-3 border-t border-gray-100 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center gap-1.5"><ShieldCheck size={13} className="text-blue-500" /> Akses Saya</p>
+                    <button type="button" onClick={() => setShowMyAccess(true)} className="text-[11px] font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg">
+                      Lihat detail ({access.permissions.length} izin)
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {menus.map((m) => <span key={m.path} className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full">{m.label}</span>)}
+                    {access.permissions.includes('rute.view') && <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full">Rute</span>}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                    <div className="bg-gray-50 rounded-lg p-2">
+                      <p className="text-gray-400 font-bold uppercase">Jam kerja</p>
+                      <p className="font-bold text-gray-700">{wr?.start && wr?.end ? `${wr.start}–${wr.end}` : 'Bebas'}{wr?.from || wr?.to ? ` · ${wr.from || '…'} s/d ${wr.to || '…'}` : ''}</p>
+                    </div>
+                    <div className="bg-gray-50 rounded-lg p-2">
+                      <p className="text-gray-400 font-bold uppercase">Lokasi di peta</p>
+                      <p className="font-bold text-gray-700">{access.hide_location ? 'Disembunyikan' : 'Dibagikan'}</p>
+                    </div>
+                    <div className="bg-gray-50 rounded-lg p-2">
+                      <p className="text-gray-400 font-bold uppercase">Komisi</p>
+                      <p className="font-bold text-gray-700">{access.no_commission ? 'Tidak dapat' : 'Dapat'}</p>
+                    </div>
+                    <div className="bg-gray-50 rounded-lg p-2">
+                      <p className="text-gray-400 font-bold uppercase">WA pengingat isolir</p>
+                      <p className="font-bold text-gray-700 truncate">{access.wa_phone ? `${access.wa_phone}${access.isolir_reminder ? ' · otomatis' : ''}` : 'Belum diatur'}</p>
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-gray-400">Akses diatur Super Admin. Hubungi Super Admin bila perlu diubah.</p>
+                  {showMyAccess && (
+                    <SheetModal title="Akses Saya" onClose={() => setShowMyAccess(false)}>
+                      <div className="space-y-2.5">
+                        {modules.map((m) => (
+                          <div key={m.id}>
+                            <p className="text-[11px] font-black text-gray-700">{m.label}</p>
+                            <ul className="mt-0.5 space-y-0.5">
+                              {m.granted.map((p) => <li key={p.id} className="text-[11px] text-gray-600 flex items-center gap-1.5"><CheckCircle2 size={11} className="text-emerald-500 shrink-0" /> {p.label}</li>)}
+                            </ul>
+                          </div>
+                        ))}
+                        {!modules.length && <p className="text-xs text-gray-400">Belum ada izin.</p>}
+                      </div>
+                    </SheetModal>
+                  )}
+                </div>
+              );
+            })()}
 
             {isSuper && (
               <div className="flex items-center gap-4 pt-1">

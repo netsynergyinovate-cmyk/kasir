@@ -464,7 +464,7 @@ const Instansi = ({ session }) => {
       )}
 
       {/* Bottom nav khusus Instansi — menggantikan nav aplikasi selama di halaman ini (lihat App.jsx). */}
-      <nav aria-label="Menu Instansi" className="bg-white/95 backdrop-blur-md border-t border-slate-200/80 h-14 flex justify-between items-center px-2 z-20 shadow-[0_-2px_12px_rgba(0,0,0,0.05)] shrink-0 fixed bottom-0 left-0 right-0 max-w-md mx-auto print:hidden web:static web:order-first web:max-w-none web:mx-0 web:rounded-2xl web:border web:shadow-none web:mb-5 web:h-auto web:py-2 web:px-3">
+      <nav aria-label="Menu Instansi" className="bg-white/95 backdrop-blur-md border-t border-slate-200/80 h-[calc(3.5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] flex justify-between items-center px-2 z-20 shadow-[0_-2px_12px_rgba(0,0,0,0.05)] shrink-0 fixed bottom-0 left-0 right-0 max-w-md mx-auto print:hidden web:static web:order-first web:max-w-none web:mx-0 web:rounded-2xl web:border web:shadow-none web:mb-5 web:h-auto web:py-2 web:px-3">
         <div className="flex w-full justify-between items-center relative web:justify-start web:gap-2">
           <div className="flex justify-around w-[42%] web:w-auto web:gap-1">
             <NavTab icon={Home} label="Beranda" active={tab === 'home'} onClick={() => setTab('home')} />
