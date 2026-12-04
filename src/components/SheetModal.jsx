@@ -7,7 +7,7 @@ export default function SheetModal({ title, onClose, children }) {
       <div
         role="dialog"
         aria-label={title}
-        className="w-full max-w-md bg-white rounded-t-3xl web:rounded-3xl p-5 space-y-4 shadow-2xl animate-in slide-in-from-bottom-4 duration-200"
+        className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-t-3xl web:rounded-3xl p-5 space-y-4 shadow-2xl animate-in slide-in-from-bottom-4 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">

@@ -885,6 +885,45 @@ export default async function handler(req, res) {
     return;
   }
 
+  // Pengingat tagihan isolir ke ADMIN (Pengaturan > Pengingat Admin). Pesan disusun di klien dengan
+  // src/utils/isolirReminder.js (sama dengan skrip otomatis 3 jam); hanya superadmin yang boleh mengirim.
+  if (action === 'send-admin-reminder') {
+    const staff = await verifySuperadmin(req);
+    if (staff.error) {
+      res.status(staff.error.status).json({ error: staff.error.message });
+      return;
+    }
+    const phone = cleanPhoneNumber(body.phone);
+    const message = String(body.message || '').slice(0, 20000);
+    if (!phone || !message.trim()) {
+      res.status(400).json({ error: 'Nomor WA admin dan isi pesan wajib diisi.' });
+      return;
+    }
+    const waConfig = await loadWaConfig(staff.adminClient);
+    if (!isWaConfigured(waConfig)) {
+      res.status(400).json({ error: 'Integrasi WhatsApp belum aktif: URL / API Key aplikasi Monitoring (NOC) belum diatur.' });
+      return;
+    }
+    let result;
+    try {
+      result = await sendWaMessage(waConfig, { number: phone, message });
+    } catch (err) {
+      result = { ok: false, status: 0, body: { error: err.message } };
+    }
+    try {
+      await staff.adminClient.from('whatsapp_logs').insert({
+        phone_number: phone,
+        message,
+        kind: 'admin_reminder',
+        status: result.ok ? 'success' : 'failed',
+        response_detail: typeof result.body === 'string' ? result.body.slice(0, 500) : JSON.stringify(result.body).slice(0, 500),
+        sender_name: body.senderName || staff.callerId || null,
+      });
+    } catch { /* log opsional */ }
+    res.status(200).json(result);
+    return;
+  }
+
   // C. Action: 'send-reminder' (Kirim Pengingat Jatuh Tempo & Peringatan Isolir ke 1 Pelanggan)
   if (action === 'send-reminder') {
     const staff = await verifyPermission(req, 'whatsapp.reminder');

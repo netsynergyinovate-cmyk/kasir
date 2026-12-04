@@ -171,6 +171,12 @@ describe('normalizeAdminAccess', () => {
     expect(normalizeAdminAccess(null).bonuses).toEqual([]);
     expect(normalizeAdminAccess(['/pos']).bonuses).toEqual([]);
   });
+
+  it('keeps the admin WA number and isolir reminder switch (so commission saves do not drop them)', () => {
+    const access = normalizeAdminAccess({ paths: ['/pos'], wa_phone: '0812', isolir_reminder: true });
+    expect(access.wa_phone).toBe('0812');
+    expect(access.isolir_reminder).toBe(true);
+  });
 });
 
 describe('hasPermission', () => {

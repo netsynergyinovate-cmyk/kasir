@@ -7,19 +7,21 @@ import {
   Activity, CheckCircle2, XCircle, Send,
   Zap, RefreshCw, Server, ShieldCheck, Crown, SlidersHorizontal, Users, MessageCircle,
   Webhook, ExternalLink, ZoomIn, X, ChevronDown, ChevronUp, 
-  ImagePlus, Loader2, FileText
+  ImagePlus, Loader2, FileText, BellRing, Menu
 } from 'lucide-react';
 import { formatRupiah } from '../utils/format';
 import MoneyInput from '../components/MoneyInput';
 import { supabase } from '../lib/supabase';
 import { testBillingSystemConnection, getEbillingLogs, clearEbillingLogs } from '../utils/billingApi';
 import AdminAccountsPanel from '../components/AdminAccountsPanel';
+import AdminIsolirReminderPanel from '../components/AdminIsolirReminderPanel';
 import RunsnetSyncPanel from '../components/RunsnetSyncPanel';
 import InstansiInvoiceSettingsPanel from '../components/InstansiInvoiceSettingsPanel';
 import ToggleSwitch from '../components/ToggleSwitch';
 import NocConnectionCard from '../components/NocConnectionCard';
 import SheetModal from '../components/SheetModal';
 import { resizeImageFile } from '../utils/imageResize';
+import { forceUpdate, BUILD_TIME } from '../utils/appUpdate';
 import { MAP_ICON_TYPES, MAP_ICON_COLORS, getDeterministicColor, getInitials } from '../utils/adminMapIcons';
 import { normalizeAdminAccess, hasPermission } from '../utils/permissions';
 
@@ -120,6 +122,8 @@ const Settings = ({
   useSearchParamSync(setSearchParams, 'tab', activeTab, 'umum', 'kasir_settings_tab');
   const [whatsappTestNumber, setWhatsappTestNumber] = useState('');
   const [showWaTest, setShowWaTest] = useState(false);
+  const [showTabMenu, setShowTabMenu] = useState(false);
+  const [showWaInbound, setShowWaInbound] = useState(null); // 'info' | 'sim'
   const [isTestingWhatsapp, setIsTestingWhatsapp] = useState(false);
   const [whatsappTestResult, setWhatsappTestResult] = useState(null);
   const [whatsappLogs, setWhatsappLogs] = useState([]);
@@ -258,9 +262,19 @@ const Settings = ({
     ...(isSuper ? [
       { key: 'ebilling', label: 'E-Billing', icon: Activity },
       { key: 'admin', label: 'Admin', icon: Users },
+      { key: 'pengingat-admin', label: 'Pengingat Admin', icon: BellRing },
       { key: 'runsnet', label: 'Runsnet', icon: Zap },
     ] : []),
   ];
+
+  const activeTabInfo = TABS.find((t) => t.key === activeTab);
+
+  const [isUpdatingApp, setIsUpdatingApp] = useState(false);
+  const handleForceUpdate = async () => {
+    if (!window.confirm('Muat ulang aplikasi ke versi terbaru? Struk atau isian yang belum disimpan akan hilang.')) return;
+    setIsUpdatingApp(true);
+    await forceUpdate();
+  };
 
   // Tombol "Test Ping" WhatsApp: kirim satu pesan tes sungguhan lewat server KAsir -> aplikasi Monitoring (NOC).
   const handleTestWhatsapp = async () => {
@@ -474,19 +488,53 @@ const Settings = ({
       {/* New Gradient Header (web: judul sudah ada di header aplikasi) */}
       <div className="px-5 pt-6 pb-5 bg-gradient-to-br from-blue-600 to-blue-800 text-white rounded-b-[1.75rem] shadow-lg mb-4 web:hidden">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 bg-white/20 rounded-xl flex items-center justify-center border border-white/30 shrink-0">
-            <SlidersHorizontal size={22} />
-          </div>
+          {TABS.length > 1 ? (
+            <button
+              type="button"
+              onClick={() => setShowTabMenu(true)}
+              aria-label="Buka menu pengaturan"
+              className="w-11 h-11 bg-white/20 hover:bg-white/30 active:scale-95 rounded-xl flex items-center justify-center border border-white/30 shrink-0 transition"
+            >
+              <Menu size={22} />
+            </button>
+          ) : (
+            <div className="w-11 h-11 bg-white/20 rounded-xl flex items-center justify-center border border-white/30 shrink-0">
+              <SlidersHorizontal size={22} />
+            </div>
+          )}
           <div className="min-w-0">
-            <h1 className="text-lg font-extrabold leading-tight">Pengaturan</h1>
+            <h1 className="text-lg font-extrabold leading-tight">Pengaturan{activeTabInfo && TABS.length > 1 ? <span className="font-semibold text-blue-100"> · {activeTabInfo.label}</span> : null}</h1>
             <p className="text-blue-100 text-[11px] font-medium truncate">{isSuper ? 'Super Admin' : 'Admin'} · {currentUser?.email || 'KAsir'}</p>
           </div>
         </div>
       </div>
 
-      {/* Tab per kategori pengaturan, biar tidak satu halaman panjang bergulir */}
+      {/* HP: daftar kategori dibuka dari tombol garis tiga di banner (halaman lebih lega) */}
+      {showTabMenu && (
+        <SheetModal title="Menu Pengaturan" onClose={() => setShowTabMenu(false)}>
+          <div className="grid grid-cols-3 gap-1.5">
+            {TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => { setActiveTab(tab.key); setShowTabMenu(false); }}
+                  className={`flex flex-col items-center justify-center gap-1 py-3 rounded-xl text-[11px] font-bold text-center leading-tight border transition ${active ? 'bg-blue-50 border-blue-200 text-blue-600' : 'bg-white border-gray-100 text-gray-600 hover:bg-gray-50'}`}
+                >
+                  <Icon size={18} strokeWidth={active ? 2.5 : 2} />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </SheetModal>
+      )}
+
+      {/* Web: kategori pengaturan sebagai menu samping */}
       {TABS.length > 1 && (
-        <div className="px-4 mb-5 web:px-0 web:mb-0 web:sticky web:top-4 web:space-y-3">
+        <div className="hidden web:block web:sticky web:top-4 web:space-y-3">
           <div className="hidden web:flex items-center gap-3 p-3 bg-white border border-gray-200 rounded-2xl shadow-xs">
             <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
               <SlidersHorizontal size={20} />
@@ -1177,14 +1225,19 @@ const Settings = ({
                 <Webhook size={13} className="text-emerald-600" />
                 <span>Pesan Masuk (Auto-Payment & Auto-Konfirmasi)</span>
               </label>
-              <p className="text-[10px] text-gray-500 leading-relaxed ml-1">
-                Pesan pelanggan ke nomor WhatsApp Hermes ditarik otomatis tiap 30 detik selama aplikasi KAsir terbuka.
-                Hanya <strong>foto/PDF bukti bayar dari pelanggan terdaftar</strong> yang diproses dan dicatat LUNAS; pesan teks dan
-                nomor tak dikenal diabaikan (dijawab bot Hermes). Pelanggan yang sudah LUNAS bulan ini ditandai cek manual, bukan transaksi baru.
-                Di Hermes wajib <code>NOC_KASIR=on</code>.
-              </p>
 
-              {/* Simulator Webhook Lokal (Auto-Payment & Auto-Konfirmasi) */}
+              {/* Penjelasan & simulator dibuka lewat tombol supaya halaman tetap lega */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <button type="button" onClick={() => setShowWaInbound('info')} className="flex items-center justify-center gap-1.5 border border-gray-200 hover:bg-gray-50 text-gray-700 font-bold text-[11px] rounded-lg py-2">
+                  <FileText size={13} /> Cara Kerja
+                </button>
+                <button type="button" onClick={() => setShowWaInbound('sim')} className="flex items-center justify-center gap-1.5 bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 font-bold text-[11px] rounded-lg py-2">
+                  <Zap size={13} /> Uji Simulasi Webhook
+                </button>
+              </div>
+
+              {showWaInbound === 'sim' && (
+              <SheetModal title="Uji Simulasi Webhook" onClose={() => setShowWaInbound(null)}>
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5 font-bold text-xs text-slate-800">
@@ -1359,7 +1412,17 @@ const Settings = ({
                 )}
 
               </div>
+              </SheetModal>
+              )}
 
+              {showWaInbound === 'info' && (
+              <SheetModal title="Pesan Masuk & Otomasi" onClose={() => setShowWaInbound(null)}>
+              <p className="text-[10px] text-gray-500 leading-relaxed">
+                Pesan pelanggan ke nomor WhatsApp Hermes ditarik otomatis tiap 30 detik selama aplikasi KAsir terbuka.
+                Hanya <strong>foto/PDF bukti bayar dari pelanggan terdaftar</strong> yang diproses dan dicatat LUNAS; pesan teks dan
+                nomor tak dikenal diabaikan (dijawab bot Hermes). Pelanggan yang sudah LUNAS bulan ini ditandai cek manual, bukan transaksi baru.
+                Di Hermes wajib <code>NOC_KASIR=on</code>.
+              </p>
               <div className="bg-emerald-50/70 border border-emerald-100 rounded-xl p-3 text-[11px] text-emerald-900 space-y-1.5">
                 <p className="font-bold flex items-center gap-1 text-emerald-950">
                   <span>💡 Otomasi Webhook Aktif:</span>
@@ -1386,6 +1449,8 @@ const Settings = ({
                   </div>
                 </div>
               </div>
+              </SheetModal>
+              )}
             </div>
 
             </>)}
@@ -1541,6 +1606,7 @@ const Settings = ({
                         auto_payment: { text: '⚡ Auto-Payment Bot', bg: 'bg-purple-100 text-purple-800 border-purple-200' },
                         invoice: { text: '🧾 Bukti Transaksi', bg: 'bg-blue-100 text-blue-800 border-blue-200' },
                         reminder: { text: '⏰ Pengingat Tagihan', bg: 'bg-amber-100 text-amber-800 border-amber-200' },
+                        admin_reminder: { text: '🔔 Pengingat Isolir Admin', bg: 'bg-rose-100 text-rose-800 border-rose-200' },
                         inbound_request_proof: { text: '🛡️ Minta Foto Struk', bg: 'bg-amber-100 text-amber-800 border-amber-200' },
                         inbound_manual_review: { text: '⚠️ Perlu Verifikasi Manual', bg: 'bg-orange-100 text-orange-800 border-orange-200' },
                         inbound: { text: '💬 Pesan Masuk WA', bg: 'bg-cyan-100 text-cyan-800 border-cyan-200' },
@@ -1822,6 +1888,7 @@ const Settings = ({
 
         {/* Tab: Akun Admin (khusus superadmin) */}
         {isSuper && activeTab === 'admin' && <AdminAccountsPanel transactions={transactions} companyInfo={localCompany} session={session} />}
+        {isSuper && activeTab === 'pengingat-admin' && <AdminIsolirReminderPanel customers={customers} transactions={transactions} companyInfo={localCompany} session={session} />}
 
         {/* Tab: Invoice Instansi (superadmin & admin) */}
         {can('settings.company') && activeTab === 'invoice-instansi' && <InstansiInvoiceSettingsPanel />}
@@ -1829,8 +1896,25 @@ const Settings = ({
         {/* Tab: Runsnet (khusus superadmin) */}
         {isSuper && activeTab === 'runsnet' && <RunsnetSyncPanel session={session} />}
 
+        {/* Versi aplikasi + perbarui manual (kalau banner "Versi baru tersedia" tidak muncul) — di tab Umum */}
+        {activeTab === 'umum' && (
+        <div className="pt-4 flex items-center gap-2 web:justify-end">
+          <p className="flex-1 web:flex-none text-[10px] text-gray-400 leading-tight">
+            Versi {BUILD_TIME ? new Date(BUILD_TIME).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'dev'}
+          </p>
+          <button
+            type="button"
+            onClick={handleForceUpdate}
+            disabled={isUpdatingApp}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-100 bg-indigo-50 text-indigo-700 text-xs font-black hover:bg-indigo-100 disabled:opacity-60 transition-colors"
+          >
+            <RefreshCw size={14} className={isUpdatingApp ? 'animate-spin' : ''} /> {isUpdatingApp ? 'Memperbarui…' : 'Perbarui Versi'}
+          </button>
+        </div>
+        )}
+
         {/* Danger Zone */}
-        <div className="pt-4 web:flex web:justify-end">
+        <div className="pt-2 web:flex web:justify-end">
           <button onClick={handleLogout} className="w-full p-4 rounded-xl border border-red-100 text-red-500 text-xs font-black flex items-center justify-center gap-2 hover:bg-red-50 transition-colors web:w-auto web:px-6 web:py-3">
             <LogOut size={16} /> KELUAR DARI APLIKASI
           </button>

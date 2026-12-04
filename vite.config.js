@@ -30,6 +30,8 @@ function rawServeOnnxWasmModules() {
 
 // https://vitejs.dev/config/
 export default defineConfig({
+  // Ditampilkan sebagai versi aplikasi di Pengaturan (lihat src/utils/appUpdate.js).
+  define: { 'import.meta.env.VITE_BUILD_TIME': JSON.stringify(new Date().toISOString()) },
   plugins: [
     react(),
     tailwindcss(),
@@ -51,7 +53,7 @@ export default defineConfig({
         name: 'KAsir ISP Billing',
         short_name: 'KAsir',
         description: 'Aplikasi Kasir Penagihan ISP RT RW Net',
-        theme_color: '#2563eb',
+        theme_color: '#ffffff', // bilah sistem Android (atas/bawah) putih, menyatu dengan header & nav bawah
         background_color: '#f9fafb',
         display: 'standalone',
         start_url: '/',
