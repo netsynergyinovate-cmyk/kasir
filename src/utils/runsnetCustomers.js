@@ -24,7 +24,70 @@ export function parsePelangganRow(row) {
     status: mapRunsnetStatus(row[10]),
     connection: stripHtml(row[9]) || null, // Terhubung / Sambungan Terputus / Tidak Terhubung
     runsnetStatus: stripHtml(row[10]) || null, // Active / Terminate
+    // Tautan tombol Edit (kode pelanggan terenkripsi per baris, tidak bisa dirakit sendiri).
+    editHref: decodeEntities(String(row[11] || '').match(/href=["']([^"']+)["']/)?.[1] || '') || null,
   };
+}
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+export function decodeEntities(text) {
+  return String(text).replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => {
+    if (e[0] === '#') return String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1)));
+    return ENTITIES[e.toLowerCase()] ?? m;
+  });
+}
+
+const attrsOf = (tag) => {
+  const attrs = {};
+  for (const m of tag.matchAll(/([\w:[\]-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+    attrs[m[1].toLowerCase()] = decodeEntities(m[2] ?? m[3] ?? m[4] ?? '');
+  }
+  return attrs;
+};
+
+// Isi form Edit Pelanggan Runsnet persis seperti yang dikirim browser saat Simpan ditekan tanpa mengubah apa pun
+// (FormData): input apa adanya, select = opsi terpilih (atau opsi pertama; select tanpa opsi tidak ikut),
+// textarea = isinya; file/tombol/yang disabled dilewati. null = form tidak ada (mis. sesi habis).
+export function parseRunsnetEditForm(html) {
+  const start = html.search(/<form\b[^>]*multipart\/form-data/i);
+  if (start < 0) return null;
+  const form = html.slice(start, html.indexOf('</form>', start));
+  const fields = {};
+  for (const m of form.matchAll(/<input\b([^>]*)>/gi)) {
+    const a = attrsOf(m[1]);
+    const type = (a.type || 'text').toLowerCase();
+    if (!a.name || 'disabled' in a || ['file', 'submit', 'button', 'reset', 'image'].includes(type)) continue;
+    if ((type === 'checkbox' || type === 'radio') && !('checked' in a)) continue;
+    fields[a.name] = a.value ?? (type === 'checkbox' || type === 'radio' ? 'on' : '');
+  }
+  for (const m of form.matchAll(/<textarea\b([^>]*)>([\s\S]*?)<\/textarea>/gi)) {
+    const a = attrsOf(m[1]);
+    if (a.name && !('disabled' in a)) fields[a.name] = decodeEntities(m[2].replace(/^\r?\n/, ''));
+  }
+  for (const m of form.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/gi)) {
+    const a = attrsOf(m[1]);
+    if (!a.name || 'disabled' in a) continue;
+    const options = [...m[2].matchAll(/<option\b([^>]*)>([\s\S]*?)(?=<option\b|$)/gi)].map((o) => {
+      const oa = attrsOf(o[1]);
+      return { value: oa.value ?? stripHtml(decodeEntities(o[2])), selected: 'selected' in oa };
+    });
+    if (options.length) fields[a.name] = (options.find((o) => o.selected) || options[0]).value;
+  }
+  return fields;
+}
+
+// Nama, no HP & titik dari Kasir ditulis ke form Runsnet; kolom lain (paket, harga, dll) dibiarkan apa adanya.
+// Nilai kosong dari Kasir tidak menghapus isi Runsnet. changed=false -> tidak perlu dikirim.
+export function applyKasirEdit(fields, { name, phone, lat, lng }) {
+  const next = { ...fields };
+  const cleanName = String(name || '').trim();
+  if (cleanName) next.pac_nama = cleanName;
+  const cleanPhone = String(phone || '').replace(/\D/g, '');
+  if (cleanPhone) next.pac_kontak = cleanPhone.startsWith('0') ? `62${cleanPhone.slice(1)}` : cleanPhone;
+  const hasPoint = lat != null && lng != null && lat !== '' && lng !== '' && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+  if (hasPoint) next.pac_maps = `${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}`;
+  const changed = ['pac_nama', 'pac_kontak', 'pac_maps'].some((k) => (next[k] ?? '') !== (fields[k] ?? ''));
+  return { changed, fields: next };
 }
 
 // Payload upsert ke tabel customers KAsir. Kalau pelanggan sudah ada (dicocokkan lewat custid),

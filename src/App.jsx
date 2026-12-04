@@ -923,6 +923,21 @@ export default function App() {
       const dueDate = Number(updatedCustomer.dueDate ?? updatedCustomer.due_date) || null;
       setCustomers(prev => prev.map(c => c.id === updatedCustomer.id ? { ...c, ...updatedCustomer, due_date: dueDate, ...(nocEdited ? { noc_synced_at: null } : {}) } : c));
       notifySaved('Data pelanggan berhasil tersimpan');
+
+      // Nama, no HP & titik ikut ditulis ke Runsnet (api/runsnet/customer.js update-customer); paket tidak.
+      const custid = updatedCustomer.custid || updatedCustomer.customer_id;
+      const runsnetEdited = custid && ['name', 'phone', 'lat', 'lng']
+        .some((k) => k in updatedCustomer && String(updatedCustomer[k] ?? '') !== String(before?.[k] ?? ''));
+      if (runsnetEdited) {
+        const res = await fetch('/api/runsnet/customer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+          body: JSON.stringify({ action: 'update-customer', custid, name: updatedCustomer.name, phone: updatedCustomer.phone, lat: updatedCustomer.lat, lng: updatedCustomer.lng }),
+        }).catch((err) => ({ ok: false, json: async () => ({ error: err.message }) }));
+        const body = await res.json().catch(() => ({}));
+        if (res.ok && body.status === 'updated') notifySaved('Runsnet ikut diperbarui');
+        else if (!res.ok) alert('Tersimpan di Kasir, tapi Runsnet gagal diperbarui: ' + (body.error || `HTTP ${res.status}`) + '\nNama di Kasir bisa kembali ke nama Runsnet saat sinkron berikutnya.');
+      }
     } catch (e) {
       console.error('Error updating customer:', e);
       alert('Gagal memperbarui data pelanggan!');

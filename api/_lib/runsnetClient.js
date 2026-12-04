@@ -1,7 +1,7 @@
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
 import { parseInvoiceListResponse, stripHtml, describePayResponse, parsePaymentRows } from '../../src/utils/runsnetSync.js';
-import { parsePelangganRow } from '../../src/utils/runsnetCustomers.js';
+import { parsePelangganRow, parseRunsnetEditForm, applyKasirEdit } from '../../src/utils/runsnetCustomers.js';
 import { parseOptionListHtml } from '../../src/utils/runsnetCustomerForm.js';
 
 // Dibaca lewat fungsi (bukan konstanta top-level) supaya skrip lokal yang memuat .env.local
@@ -580,11 +580,15 @@ export function buildMultipartBody(fields, emptyFileFields = []) {
 export async function submitNewCustomer({ cookie, menu }, payload) {
   const url = new URL(`${getBaseUrl()}/view/index.php`);
   url.searchParams.set(menu.menuKeyParam, menu.addCustomerMenuValue);
+  const result = await postCustomerForm(url, cookie, payload, menu.csrfToken, 'pelanggan');
+  return { response: `Pelanggan tersimpan (${result}).` };
+}
 
-  // Sejak update UI 2026-11 form-nya multipart/form-data + dua input file (Form Order, Lampiran). Dikirim persis
-  // seperti browser tanpa file dipilih (bagian file dengan filename="" kosong, yang dibuang FormData bawaan Node —
-  // makanya dirakit manual), plus _csrf yang disuntik skrip halaman.
-  const fields = { ...payload, simpan: '', ...(menu.csrfToken ? { _csrf: menu.csrfToken } : {}) };
+// Kirim form pelanggan (Tambah / Edit) seperti browser: multipart + dua input file kosong (Form Order, Lampiran;
+// dibuang FormData bawaan Node — makanya dirakit manual), field "simpan" (tombol submit) dan _csrf.
+// Sejak update UI 2026-11 sukses = redirect, atau HTML 200 berisi <meta http-equiv='refresh'> ke daftar Pelanggan.
+async function postCustomerForm(url, cookie, payload, csrfToken, what) {
+  const fields = { ...payload, simpan: '', ...(csrfToken ? { _csrf: csrfToken } : {}) };
   const { body, contentType } = buildMultipartBody(fields, ['pac_formorder[]', 'pac_lampiran[]']);
   const response = await fetch(url, {
     method: 'POST',
@@ -596,20 +600,51 @@ export async function submitNewCustomer({ cookie, menu }, payload) {
   const location = response.headers.get('location') || '';
   if (response.status >= 300 && response.status < 400) {
     if (/login\.php|[?&]result=Q\d/i.test(location)) {
-      throw new Error(`Sesi login Runsnet tidak valid (HTTP ${response.status}); pelanggan TIDAK dikirim.`);
+      throw new Error(`Sesi login Runsnet tidak valid (HTTP ${response.status}); ${what} TIDAK dikirim.`);
     }
-    return { response: `Pelanggan tersimpan (Runsnet mengarahkan ke ${location || 'halaman lain'}).` };
+    return `Runsnet mengarahkan ke ${location || 'halaman lain'}`;
   }
   if (response.status === 403) {
-    throw new Error('Runsnet menolak form (token halaman kedaluwarsa); pelanggan TIDAK dikirim. Coba lagi.');
+    throw new Error(`Runsnet menolak form (token halaman kedaluwarsa); ${what} TIDAK dikirim. Coba lagi.`);
   }
   if (response.status !== 200) {
     throw new Error(`Runsnet membalas HTTP ${response.status} yang tidak dikenali. Cek manual di daftar Pelanggan Runsnet sebelum coba lagi.`);
   }
 
   const html = await response.text();
-  if (/<meta\s+http-equiv=['"]refresh['"][^>]*>/i.test(html)) {
-    return { response: 'Pelanggan tersimpan (Runsnet mengarahkan balik ke daftar Pelanggan).' };
+  if (/<meta\s+http-equiv=['"]refresh['"][^>]*>/i.test(html)) return 'Runsnet mengarahkan balik ke daftar Pelanggan';
+  throw new Error(`Runsnet tidak mengonfirmasi ${what} tersimpan (form ditampilkan ulang tanpa tanda sukses — kemungkinan ada field yang ditolak). Cek manual di daftar Pelanggan Runsnet sebelum coba lagi.`);
+}
+
+// Buka form Edit Pelanggan Runsnet (GET biasa, sama seperti menekan tombol Edit) dan baca isinya.
+async function loadEditForm(cookie, editHref) {
+  const url = new URL(`${getBaseUrl()}/view/index.php${editHref.startsWith('?') ? editHref : `?${editHref.split('?')[1] || ''}`}`);
+  const response = await fetch(url, { headers: { Cookie: cookie } });
+  const html = await response.text();
+  const fields = parseRunsnetEditForm(html);
+  if (!fields?.pac_code) {
+    if (/name="username"/.test(html)) throw new Error(SESSION_KICKED_MESSAGE);
+    throw new Error('Form Edit Pelanggan Runsnet tidak terbaca. Struktur halaman Runsnet mungkin berubah.');
   }
-  throw new Error('Runsnet tidak mengonfirmasi pelanggan baru tersimpan (form ditampilkan ulang tanpa tanda sukses — kemungkinan ada field yang ditolak). Cek manual di daftar Pelanggan Runsnet sebelum coba lagi.');
+  return { url, fields, csrfToken: (html.match(/<meta name="csrf-token" content="([^"]+)"/) || [])[1] || null };
+}
+
+// Menulis nama, no HP & titik koordinat dari Kasir ke pelanggan Runsnet (form Edit asli, kolom lain dikirim
+// apa adanya seperti menekan Simpan tanpa mengubah). Tidak mengirim apa pun bila nilainya sudah sama.
+// Sesudah kirim, form dibuka lagi untuk memastikan nilainya benar-benar berubah.
+export async function updateRunsnetCustomer({ cookie, menu }, custid, edit) {
+  const row = (await findCustomersByName({ cookie, menu }, custid)).find((c) => c.custid === custid);
+  if (!row) return { status: 'not_found', message: `Pelanggan ${custid} tidak ditemukan di Runsnet.` };
+  if (!row.editHref) throw new Error('Tombol Edit pelanggan tidak ditemukan di daftar Runsnet.');
+
+  const { url, fields, csrfToken } = await loadEditForm(cookie, row.editHref);
+  if (fields.pac_code !== custid) throw new Error(`Form Runsnet milik ${fields.pac_code}, bukan ${custid}; dibatalkan.`);
+  const { changed, fields: next } = applyKasirEdit(fields, edit);
+  if (!changed) return { status: 'unchanged', message: 'Data Runsnet sudah sama.' };
+
+  await postCustomerForm(url, cookie, next, csrfToken || menu.csrfToken, 'perubahan pelanggan');
+  const after = (await loadEditForm(cookie, row.editHref)).fields;
+  const wrong = ['pac_nama', 'pac_kontak', 'pac_maps'].filter((k) => (after[k] ?? '') !== (next[k] ?? ''));
+  if (wrong.length) throw new Error(`Runsnet menerima form tapi ${wrong.join(', ')} belum berubah. Cek manual di Runsnet.`);
+  return { status: 'updated', message: 'Nama, no HP & titik di Runsnet diperbarui.' };
 }
