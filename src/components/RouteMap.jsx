@@ -122,12 +122,15 @@ const RouteMap = ({ stops = [], routeLine, selectedId, onSelect, compact = false
     peopleLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
-    // Pastikan ukuran peta langsung pas saat pertama kali di-mount
+    // Ukuran peta diperbarui tiap kali kotaknya berubah (mount, lebar layar/zoom, sidebar), supaya tile tidak terpotong.
     const timer = setTimeout(() => map.invalidateSize(), 200);
+    const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => map.invalidateSize());
+    resizeObserver?.observe(map.getContainer());
     const peopleMarkers = peopleMarkersRef.current;
 
     return () => {
       clearTimeout(timer);
+      resizeObserver?.disconnect();
       peopleMarkers.forEach((entry) => cancelAnimationFrame(entry.frame));
       peopleMarkers.clear();
       map.remove();
@@ -254,7 +257,7 @@ const RouteMap = ({ stops = [], routeLine, selectedId, onSelect, compact = false
       className={
         isFullscreen
           ? 'fixed inset-0 z-[9999] w-screen h-screen bg-slate-900 animate-in fade-in duration-200'
-          : `relative w-full ${compact ? 'h-64' : 'h-80'} rounded-2xl overflow-hidden border border-gray-100 shadow-sm z-0`
+          : `relative w-full ${compact ? 'h-[18rem] web:h-[26rem]' : 'h-[23rem] web:h-[34rem]'} rounded-2xl overflow-hidden border border-gray-100 shadow-sm z-0`
       }
     >
       {/* Kontainer Peta Leaflet: SELALU elemen pertama dengan key unik agar tidak tertukar saat rekonsiliasi React DOM */}

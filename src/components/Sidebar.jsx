@@ -34,7 +34,7 @@ const Sidebar = ({ isOpen, setIsOpen, companyInfo, session, actualRole, previewA
         onClick={() => setIsOpen(false)}
       ></div>
       
-      <div className={`fixed top-0 left-0 h-full w-[280px] bg-white z-50 transform transition-transform duration-300 ease-out shadow-2xl print:hidden flex flex-col ${isOpen ? 'translate-x-0' : '-translate-x-full'} ${docked ? 'lg:translate-x-0 lg:z-30 lg:shadow-none lg:border-r lg:border-gray-200' : ''}`}>
+      <div className={`fixed top-0 left-0 h-full w-[280px] bg-white z-50 transform transition-transform duration-300 ease-out shadow-2xl print:hidden flex flex-col ${isOpen ? 'translate-x-0' : '-translate-x-full'} ${docked ? 'lg:w-[21.5rem] lg:translate-x-0 lg:z-30 lg:shadow-none lg:border-r lg:border-gray-200' : ''}`}>
          <div className="p-6 bg-gradient-to-br from-blue-700 to-blue-900 text-white flex flex-col items-start gap-3">
             <button onClick={() => setIsOpen(false)} className={`absolute top-4 right-4 ${docked ? 'lg:hidden' : ''} p-2 bg-white/10 rounded-full hover:bg-white/20 transition`}>
               <X size={18} />

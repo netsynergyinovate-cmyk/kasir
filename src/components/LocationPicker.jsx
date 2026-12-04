@@ -115,9 +115,12 @@ const LocationPicker = ({ value, onChange, otherPoints = [] }) => {
     });
 
     const timer = setTimeout(() => map.invalidateSize(), 200);
+    const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => map.invalidateSize());
+    resizeObserver?.observe(map.getContainer());
 
     return () => {
       clearTimeout(timer);
+      resizeObserver?.disconnect();
       map.remove();
       mapRef.current = null;
       markerRef.current = null;
@@ -312,7 +315,7 @@ const LocationPicker = ({ value, onChange, otherPoints = [] }) => {
         className={
           isFullscreen
             ? 'fixed inset-0 z-[9999] w-screen h-screen bg-slate-900 animate-in fade-in duration-200'
-            : 'relative w-full h-72 rounded-2xl overflow-hidden border border-gray-200 shadow-sm z-0'
+            : 'relative w-full h-[20rem] rounded-2xl overflow-hidden border border-gray-200 shadow-sm z-0'
         }
       >
         {/* Area peta: SELALU elemen pertama dengan key unik agar tidak tertukar saat rekonsiliasi React DOM */}
