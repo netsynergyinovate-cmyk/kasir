@@ -4,6 +4,8 @@ import { loadWaConfig, isWaConfigured, nocBaseUrl } from './nocWhatsappClient.js
 // Sinkron dua arah dengan aplikasi Monitoring (NOC), memakai URL & API key yang sama dengan WhatsApp.
 // - Tarik GET /api/customers: titik, alamat, ODP (NOC sumber utama), status online & isolir -> customers Kasir.
 // - Kirim semua pelanggan Kasir ke PUT /api/v1/kasir/customers (antrean "Pelanggan dari Kasir" di NOC).
+// - Pengecualian: titik/alamat/ODP yang baru diedit di Kasir (noc_synced_at dikosongkan saat simpan, lihat
+//   handleUpdateCustomerDB di App.jsx) dipertahankan dan dikirim dengan overwrite:true supaya NOC ikut berubah.
 // Kunci pencocokan = PPPoE tanpa @domain, huruf kecil; di Kasir itu custid (ID pelanggan RunsNet), sama
 // dengan cara NOC mencocokkan RunsNet.
 
@@ -12,7 +14,10 @@ const kasirKey = (c) => pppoeKey(c.custid || c.customer_id || c.pppoe_id);
 const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const clip = (v, max) => String(v ?? '').trim().slice(0, max) || null;
 
-const KASIR_COLS = 'id, name, custid, customer_id, pppoe_id, phone, address, package, price, status, lat, lng, odp_name, noc_customer_id, noc_online, noc_isolir';
+const KASIR_COLS = 'id, name, custid, customer_id, pppoe_id, phone, address, package, price, status, lat, lng, odp_name, noc_customer_id, noc_online, noc_isolir, noc_synced_at';
+
+// Editan Kasir yang belum terkirim ke NOC (pelanggan tersambung, noc_synced_at kosong).
+export const kasirEditPending = (c) => Boolean(c.noc_customer_id && 'noc_synced_at' in c && !c.noc_synced_at);
 
 // Patch per pelanggan Kasir yang tersambung (hanya yang berubah) + pelanggan NOC yang belum ada di Kasir.
 export function planNocSync(kasirRows, nocRows, now = new Date().toISOString()) {
@@ -27,11 +32,15 @@ export function planNocSync(kasirRows, nocRows, now = new Date().toISOString()) 
     const lat = num(n.latitude);
     const lng = num(n.longitude);
     const hasPoint = lat !== null && lng !== null;
+    const pending = kasirEditPending(c);
+    const kasirPoint = c.lat != null && c.lng != null;
+    const usePoint = pending ? !kasirPoint && hasPoint : hasPoint; // editan Kasir menang, NOC hanya mengisi yang kosong
+    const nocAddress = String(n.address || '').trim();
     const next = {
-      lat: hasPoint ? lat : c.lat ?? null,
-      lng: hasPoint ? lng : c.lng ?? null,
-      address: String(n.address || '').trim() || c.address || null,
-      odp_name: n.odpName || c.odp_name || null,
+      lat: usePoint ? lat : c.lat ?? null,
+      lng: usePoint ? lng : c.lng ?? null,
+      address: (pending ? c.address || nocAddress : nocAddress || c.address) || null,
+      odp_name: (pending ? c.odp_name || n.odpName : n.odpName || c.odp_name) || null,
       noc_customer_id: String(n.id),
       noc_online: Boolean(n.isOnline),
       noc_isolir: n.billingStatus === 'isolir',
@@ -39,7 +48,7 @@ export function planNocSync(kasirRows, nocRows, now = new Date().toISOString()) 
     // Nomor WA terdaftar di NOC (bot, nomor utama dulu) hanya MENGISI nomor Kasir yang kosong, tidak pernah menimpa.
     if (!String(c.phone || '').trim() && Array.isArray(n.phones) && n.phones[0]) next.phone = String(n.phones[0]);
     if (Object.keys(next).some((k) => next[k] !== (c[k] ?? null))) {
-      updates.push({ id: c.id, name: c.name, ...next, noc_synced_at: now });
+      updates.push({ id: c.id, name: c.name, ...next, noc_synced_at: pending ? null : now });
     }
   }
   const missing = nocRows
@@ -54,6 +63,7 @@ export function planNocSync(kasirRows, nocRows, now = new Date().toISOString()) 
 
 // Bentuk yang lolos validator NOC (panjang dibatasi, harga bulat >= 0).
 export function toNocCustomer(c) {
+  const overwrite = kasirEditPending(c);
   const price = num(c.price);
   return {
     kasirId: clip(c.id, 100),
@@ -66,6 +76,7 @@ export function toNocCustomer(c) {
     latitude: num(c.lat) !== null && Math.abs(c.lat) <= 90 ? num(c.lat) : null,
     longitude: num(c.lng) !== null && Math.abs(c.lng) <= 180 ? num(c.lng) : null,
     kasirStatus: clip(c.status, 30),
+    ...(overwrite ? { overwrite: true } : {}), // NOC lama (tanpa field ini) menolak seluruh kiriman: update NOC dulu
   };
 }
 
@@ -129,6 +140,13 @@ async function sync(adminClient, config) {
     });
     if (!r.ok) { pushError = nocError('PUT /api/v1/kasir/customers', r.status); break; }
     sent += r.body?.data?.received || 0;
+  }
+
+  // Editan Kasir sudah diterima NOC: tandai terkirim supaya sinkron berikutnya kembali memakai data NOC.
+  const pendingIds = kasirRows.filter(kasirEditPending).map((c) => c.id);
+  if (!pushError && pendingIds.length) {
+    const { error } = await adminClient.from('customers').update({ noc_synced_at: new Date().toISOString() }).in('id', pendingIds);
+    if (error) pushError = `Gagal menandai editan Kasir terkirim: ${error.message}`;
   }
 
   return {
