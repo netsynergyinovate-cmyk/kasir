@@ -146,6 +146,7 @@ async function importFromNoc(adminClient, config, ids) {
         custid, customer_id: custid, pppoe_id: n.pppoeUsername || null,
         name: String(n.name || custid || 'Pelanggan NOC').trim(),
         address: n.address || null,
+        phone: Array.isArray(n.phones) && n.phones[0] ? String(n.phones[0]) : null,
         lat: lat !== null && lng !== null ? lat : null,
         lng: lat !== null && lng !== null ? lng : null,
         odp_name: n.odpName || null,

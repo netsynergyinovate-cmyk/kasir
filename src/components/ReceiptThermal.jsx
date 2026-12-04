@@ -68,19 +68,24 @@ const ReceiptThermal = ({ transaction, customer, companyInfo, session, onClose, 
     }
   };
 
-  // Tombol utama: simpan, lalu langsung cetak kalau printer Bluetooth terhubung (kalau tidak, simpan saja).
+  const canWa = can('whatsapp.invoice');
+  const knownPhone = customer?.phone || transaction?.customerPhone || transaction?.phone;
+
+  // Tombol utama: simpan, cetak kalau printer Bluetooth terhubung, lalu sekalian kirim invoice WhatsApp.
   const handlePrimary = async () => {
     const wasDraft = !committed;
     // Ambil printer lebih dulu (bisa memunculkan dialog pilih perangkat, yang butuh sentuhan pengguna).
     let device = canPrint ? btDevice : null;
     if (canPrint && !device && savedDeviceName && ensurePrinter) device = await ensurePrinter();
-    if (!(await ensureSaved())) return;
+    // WA dikirim dari sini (dengan status terlihat), jadi pengiriman otomatis di belakang dimatikan agar tidak dobel.
+    const sendWa = wasDraft && canWa;
+    if (!(await ensureSaved({ skipWa: sendWa }))) return;
     if (device) {
       const printed = await printViaBluetooth(device);
-      if (printed && wasDraft) setToast({ title: 'Tersimpan & tercetak', sub: `Invoice ${getInvoiceNumber(transaction)}` });
-    } else if (!wasDraft) {
-      onClose();
+      if (printed && wasDraft && !sendWa) setToast({ title: 'Tersimpan & tercetak', sub: `Invoice ${getInvoiceNumber(transaction)}` });
     }
+    if (sendWa) await sendWhatsAppInvoice();
+    else if (!wasDraft && !device) onClose();
   };
 
   const handleSystemPrint = async () => {
@@ -97,8 +102,11 @@ const ReceiptThermal = ({ transaction, customer, companyInfo, session, onClose, 
 
   const handleSendWhatsAppInvoice = async () => {
     // Tombol ini sendiri yang mengirim: simpan tanpa kirim otomatis, kalau tidak pelanggan menerima invoice dua kali.
-    if (!(await ensureSaved({ skipWa: true }))) return;
-    let phone = customer?.phone || transaction?.customerPhone || transaction?.phone;
+    if (await ensureSaved({ skipWa: true })) await sendWhatsAppInvoice();
+  };
+
+  const sendWhatsAppInvoice = async () => {
+    let phone = knownPhone;
     if (!isWaPhone(phone)) phone = await askWaPhone(customer, customer?.name || transaction.customerName);
     if (!phone) return;
 
@@ -396,6 +404,11 @@ const ReceiptThermal = ({ transaction, customer, companyInfo, session, onClose, 
           {!committed && (
             <p className="text-center text-[11px] font-bold text-amber-200 bg-amber-500/20 border border-amber-300/30 rounded-xl py-1.5 px-2">
               Belum tersimpan — cek struk, lalu {printerReady ? 'Cetak & Simpan' : 'Simpan'} atau Batal
+              {canWa && (
+                <span className="block text-[10px] font-semibold text-emerald-200 mt-0.5">
+                  Invoice otomatis dikirim ke WA {isWaPhone(knownPhone) ? knownPhone : '(nomor ditanyakan saat simpan)'}
+                </span>
+              )}
             </p>
           )}
           <div className="flex gap-2.5">
@@ -413,20 +426,23 @@ const ReceiptThermal = ({ transaction, customer, companyInfo, session, onClose, 
               disabled={busy}
               className={`${committed ? 'w-full' : 'flex-[2]'} bg-blue-600 hover:bg-blue-700 text-white font-black py-3.5 rounded-2xl shadow-[0_10px_30px_rgba(37,99,235,0.4)] transition-all active:scale-95 flex items-center justify-center gap-2 disabled:opacity-60`}
             >
-              {busy && !isSendingWa ? <Loader2 size={20} className="animate-spin" /> : (printerReady ? <Printer size={20} /> : <Save size={20} />)}
-              {isCommitting ? 'Menyimpan...' : isPrinting ? 'Mencetak...' : printerReady ? (committed ? 'Cetak Ulang' : 'Cetak & Simpan') : (committed ? 'Selesai' : 'Simpan')}
+              {busy ? <Loader2 size={20} className="animate-spin" /> : (printerReady ? <Printer size={20} /> : <Save size={20} />)}
+              <span className="flex flex-col items-start leading-tight">
+                <span>{isCommitting ? 'Menyimpan...' : isPrinting ? 'Mencetak...' : isSendingWa ? 'Kirim WA...' : printerReady ? (committed ? 'Cetak Ulang' : 'Cetak & Simpan') : (committed ? 'Selesai' : 'Simpan')}</span>
+                {!committed && canWa && !busy && <span className="text-[10px] font-bold text-blue-100">+ kirim invoice WhatsApp</span>}
+              </span>
             </button>
           </div>
 
-          {/* Tombol Kirim Invoice WhatsApp */}
-          {can('whatsapp.invoice') && (
+          {/* Simpan sudah sekalian kirim WA; tombol ini untuk kirim ulang setelah tersimpan. */}
+          {canWa && committed && (
           <button
             onClick={handleSendWhatsAppInvoice}
             disabled={busy}
             className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 rounded-xl transition-all active:scale-95 flex items-center justify-center gap-2 text-xs shadow-md shadow-emerald-950/20 disabled:opacity-60"
           >
             {isSendingWa ? <Loader2 size={16} className="animate-spin" /> : <MessageCircle size={16} />}
-            <span>{isSendingWa ? 'Mengirim WhatsApp...' : 'Kirim Invoice WhatsApp'}</span>
+            <span>{isSendingWa ? 'Mengirim WhatsApp...' : 'Kirim Ulang Invoice WhatsApp'}</span>
           </button>
           )}
 
