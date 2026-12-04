@@ -874,6 +874,11 @@ export default function App() {
 
   const handleUpdateCustomerDB = async (updatedCustomer) => {
     try {
+      // Titik/alamat/ODP diubah di Kasir pada pelanggan yang tersambung NOC: noc_synced_at dikosongkan = "editan Kasir
+      // belum terkirim", sinkron NOC berikutnya mengirimnya (menimpa NOC) dan tidak menimpanya balik (api/_lib/nocSync.js).
+      const before = customers.find((c) => c.id === updatedCustomer.id);
+      const nocEdited = before?.noc_customer_id && ['lat', 'lng', 'address', 'odp_name']
+        .some((k) => k in updatedCustomer && String(updatedCustomer[k] ?? '') !== String(before[k] ?? ''));
       const { error } = await supabase
         .from('customers')
         .update({
@@ -895,6 +900,7 @@ export default function App() {
           ...('odp_name' in updatedCustomer ? { odp_name: updatedCustomer.odp_name || null } : {}),
           // Titik dari form edit (peta / link Google Maps / GPS); null = titik dihapus.
           ...('lat' in updatedCustomer ? { lat: updatedCustomer.lat ?? null, lng: updatedCustomer.lng ?? null } : {}),
+          ...(nocEdited ? { noc_synced_at: null } : {}),
         })
         .eq('id', updatedCustomer.id);
 
@@ -905,7 +911,7 @@ export default function App() {
 
       // Update local state
       const dueDate = Number(updatedCustomer.dueDate ?? updatedCustomer.due_date) || null;
-      setCustomers(prev => prev.map(c => c.id === updatedCustomer.id ? { ...c, ...updatedCustomer, due_date: dueDate } : c));
+      setCustomers(prev => prev.map(c => c.id === updatedCustomer.id ? { ...c, ...updatedCustomer, due_date: dueDate, ...(nocEdited ? { noc_synced_at: null } : {}) } : c));
     } catch (e) {
       console.error('Error updating customer:', e);
       alert('Gagal memperbarui data pelanggan!');
@@ -992,7 +998,7 @@ export default function App() {
       if (error) throw error;
       if (data) setPackages([...packages, ...data]);
     } catch (e) {
-      alert('Gagal menambah paket: ' + e.message);
+      alert(e.code === '23505' ? 'Paket dengan nama itu sudah ada.' : 'Gagal menambah paket: ' + e.message);
     }
   };
 

@@ -29,6 +29,16 @@ describe('sinkron NOC', () => {
     expect(none.updates).toEqual([]);
   });
 
+  it('titik/alamat/ODP yang baru diedit di Kasir tidak ditimpa NOC dan dikirim dengan overwrite', () => {
+    const edited = kasir({ lat: 1, lng: 2, address: 'Jl Baru', odp_name: null, noc_customer_id: 'n1', noc_online: true, noc_isolir: false, noc_synced_at: null });
+    expect(planNocSync([edited], [noc()], 'T').updates).toEqual([{ id: 'k1', name: 'Budi', lat: 1, lng: 2, address: 'Jl Baru',
+      odp_name: 'ODP-1', noc_customer_id: 'n1', noc_online: true, noc_isolir: false, noc_synced_at: null }]);
+    expect(toNocCustomer(edited).overwrite).toBe(true);
+    const synced = { ...edited, noc_synced_at: 'kemarin' };
+    expect(planNocSync([synced], [noc()], 'T').updates[0]).toMatchObject({ lat: -6.2, lng: 106.8, address: 'Jl NOC', noc_synced_at: 'T' });
+    expect(toNocCustomer(synced)).not.toHaveProperty('overwrite');
+  });
+
   it('membentuk kiriman yang lolos validator NOC', () => {
     expect(toNocCustomer({ id: 'k1', name: ' Budi ', custid: 'budi01@net', price: '150000.6', lat: 95, lng: 106, status: 'aktif', phone: '' }))
       .toEqual({ kasirId: 'k1', name: 'Budi', phone: null, address: null, packageName: null, price: 150001,

@@ -110,26 +110,6 @@ const EditCustomerModal = ({ customer, packages = [], onClose, onSave }) => {
             <textarea name="address" value={formData.address} onChange={handleChange} rows="2" placeholder="Alamat pemasangan" className={inputClass}></textarea>
           </div>
 
-          {/* Titik koordinat rumah pelanggan: pilih di peta, tempel link Google Maps, atau pakai GPS HP */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <label className={`${labelClass} mb-0`}><MapPin size={12}/> Titik Koordinat</label>
-              {hasPoint && (
-                <button type="button" onClick={() => setFormData({ ...formData, lat: null, lng: null })} className="text-[11px] font-bold text-red-600 flex items-center gap-1">
-                  <Trash2 size={12} /> Hapus titik
-                </button>
-              )}
-            </div>
-            <p className="text-[11px] font-mono text-gray-600">{hasPoint ? `${formData.lat}, ${formData.lng}` : 'Belum ada titik'}</p>
-            <LocationPicker
-              value={hasPoint ? { lat: Number(formData.lat), lng: Number(formData.lng) } : null}
-              onChange={(coord) => setFormData((f) => ({ ...f, lat: coord?.lat ?? null, lng: coord?.lng ?? null }))}
-            />
-            {customer.noc_customer_id && (
-              <p className="text-[10px] text-amber-700 bg-amber-50 rounded-lg p-2">Pelanggan ini tersambung ke NOC. Bila di NOC sudah ada titik, sinkron NOC berikutnya memakai titik dari NOC.</p>
-            )}
-          </div>
-
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={labelClass}>Pilih Paket</label>
@@ -177,6 +157,26 @@ const EditCustomerModal = ({ customer, packages = [], onClose, onSave }) => {
               </div>
             </div>
           </details>
+
+          {/* Titik koordinat rumah pelanggan: pilih di peta, tempel link Google Maps, atau pakai GPS HP */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className={`${labelClass} mb-0`}><MapPin size={12}/> Titik Koordinat</label>
+              {hasPoint && (
+                <button type="button" onClick={() => setFormData({ ...formData, lat: null, lng: null })} className="text-[11px] font-bold text-red-600 flex items-center gap-1">
+                  <Trash2 size={12} /> Hapus titik
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] font-mono text-gray-600">{hasPoint ? `${formData.lat}, ${formData.lng}` : 'Belum ada titik'}</p>
+            <LocationPicker
+              value={hasPoint ? { lat: Number(formData.lat), lng: Number(formData.lng) } : null}
+              onChange={(coord) => setFormData((f) => ({ ...f, lat: coord?.lat ?? null, lng: coord?.lng ?? null }))}
+            />
+            {customer.noc_customer_id && (
+              <p className="text-[10px] text-amber-700 bg-amber-50 rounded-lg p-2">Pelanggan ini tersambung ke NOC. Titik &amp; alamat yang diubah di sini ikut dikirim ke NOC pada sinkron berikutnya (ODP tetap di Kasir).</p>
+            )}
+          </div>
 
           <button type="submit" className="w-full bg-blue-600 text-white font-bold py-3.5 rounded-xl mt-4 shadow-md hover:bg-blue-700 active:scale-95 transition-all">
             Simpan Perubahan
