@@ -101,6 +101,9 @@ export default function App() {
   const [visits, setVisits] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [packages, setPackages] = useState([]);
+  // hidden = dihapus permanen (tetap ada agar sinkron Runsnet tidak menambahnya lagi): disembunyikan dari daftar/pilihan,
+  // tapi Dashboard tetap memakai semua paket untuk mencari harga pelanggan lama.
+  const visiblePackages = packages.filter((p) => !p.hidden);
 
   // Admin membagikan posisinya ke superadmin selama aplikasi terbuka; superadmin memantau posisi semua admin.
   const shareLocation = useShareLocation({
@@ -999,13 +1002,21 @@ export default function App() {
 
   const handleAddPackageDB = async (pkgName, pkgPrice) => {
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('packages')
         .insert([{ name: pkgName, price: Number(pkgPrice) }])
         .select();
 
+      // Nama sudah ada tapi pernah dihapus (hidden): tampilkan lagi dengan harga baru.
+      if (error?.code === '23505') {
+        const key = pkgName.trim().toUpperCase();
+        const { data: hiddenRows } = await supabase.from('packages').select('id, name').eq('hidden', true);
+        const row = hiddenRows?.find((p) => p.name.trim().toUpperCase() === key);
+        if (row) ({ data, error } = await supabase.from('packages').update({ hidden: false, price: Number(pkgPrice) }).eq('id', row.id).select());
+      }
+
       if (error) throw error;
-      if (data) setPackages([...packages, ...data]);
+      if (data) setPackages([...packages.filter((p) => !data.some((d) => d.id === p.id)), ...data]);
       notifySaved('Paket berhasil ditambahkan');
     } catch (e) {
       alert(e.code === '23505' ? 'Paket dengan nama itu sudah ada.' : 'Gagal menambah paket: ' + e.message);
@@ -1014,13 +1025,14 @@ export default function App() {
 
   const handleDeletePackageDB = async (id) => {
     try {
+      // Disembunyikan, bukan dihapus: baris tetap ada supaya sinkron Runsnet (cocok per nama) tidak menambahnya lagi.
       const { error } = await supabase
         .from('packages')
-        .delete()
+        .update({ hidden: true })
         .eq('id', id);
 
-      if (error) throw error;
-      setPackages(packages.filter(p => p.id !== id));
+      if (error) throw error.code === 'PGRST204' ? new Error('jalankan supabase_packages_hidden.sql di Supabase SQL Editor dulu.') : error;
+      setPackages(packages.map((p) => (p.id === id ? { ...p, hidden: true } : p)));
       notifySaved('Paket berhasil dihapus');
     } catch (e) {
       alert('Gagal menghapus paket: ' + e.message);
@@ -1215,7 +1227,7 @@ export default function App() {
             <Route path="/customers" element={
               <Pelanggan
                 customers={customers}
-                packages={packages}
+                packages={visiblePackages}
                 transactions={transactions.map(t => ({...t, customerName: t.customer_name, instansiName: t.instansi_name, packageName: t.package_name, serviceName: t.service_name, amountPaid: t.amount_paid, cashierName: t.cashier_name}))}
                 companyInfo={companyInfo}
                 setReceiptToView={setReceiptToView}
@@ -1262,7 +1274,7 @@ export default function App() {
               <Settings
                 session={effectiveSession}
                 customers={customers}
-                packages={packages} 
+                packages={visiblePackages} 
                 onAddPackage={handleAddPackageDB}
                 onDeletePackage={handleDeletePackageDB}
                 companyInfo={companyInfo}
@@ -1284,7 +1296,7 @@ export default function App() {
             <Route path="/pos" element={
               <Transaksi
                 customers={customers}
-                packages={packages}
+                packages={visiblePackages}
                 companyInfo={companyInfo}
                 session={effectiveSession}
                 transactions={transactions}
@@ -1320,7 +1332,7 @@ export default function App() {
 
       <AddCustomerModal
         show={showAddCustomer}
-        packages={packages}
+        packages={visiblePackages}
         companyInfo={companyInfo}
         onClose={() => setShowAddCustomer(false)}
         onAdd={handleAddCustomer}
