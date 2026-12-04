@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  sanitizePhoneForRunsnet, parseOptionListHtml, buildCustomerPayload, validateCustomerForm, validateStepFields,
+  sanitizePhoneForRunsnet, parseOptionListHtml, buildCustomerPayload, validateCustomerForm, validateStepFields, buildKasirCustomer,
 } from '../runsnetCustomerForm';
 
 describe('sanitizePhoneForRunsnet', () => {
@@ -151,5 +151,21 @@ describe('validateStepFields', () => {
 
   it('step 4 has no extra required fields (Username/Secret are optional)', () => {
     expect(validateStepFields(4, {})).toEqual([]);
+  });
+});
+
+describe('buildKasirCustomer', () => {
+  it('membawa isian form lengkap ke baris customers Kasir', () => {
+    const form = { nama: ' Budi ', kontak: '0812-3456', alamat: 'Jl. A', username: '', biayaBulanan: 150000, tanggalIsolir: '2026-12-15', jenisTagihan: 'Prepaid' };
+    expect(buildKasirCustomer(form, { custId: '1706001', packageName: 'HOME 15', coord: { lat: -2.5, lng: 101.1 } })).toMatchObject({
+      id: '1706001', custid: '1706001', customer_id: '1706001', pppoe_id: '1706001@runsnet.id', name: 'Budi', phone: '628123456',
+      address: 'Jl. A', lat: -2.5, lng: 101.1, package: 'HOME 15', price: 150000, due_date: 15, status: 'aktif', source: 'Runsnet',
+    });
+  });
+
+  it('tanpa Customer ID: id sementara, custid kosong; postpaid jatuh tempo = tanggal', () => {
+    const row = buildKasirCustomer({ nama: 'A', kontak: '08', tanggalIsolir: '20', biayaBulanan: 0 }, { custId: null });
+    expect(row.id).toMatch(/^CUST-/);
+    expect(row).toMatchObject({ custid: null, pppoe_id: null, lat: null, due_date: 20, price: null });
   });
 });

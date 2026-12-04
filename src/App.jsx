@@ -803,6 +803,9 @@ export default function App() {
         serial_number: newCust.serial_number || newCust.serialNumber || null,
         router_name: newCust.router_name || newCust.routerName || null,
         price: newCust.price ? Number(newCust.price) : null,
+        odp_name: newCust.odp_name || null,
+        lat: newCust.lat ?? null,
+        lng: newCust.lng ?? null,
         source: newCust.source || 'kasir',
         last_synced: newCust.last_synced || null,
         last_payment_date: newCust.last_payment_date || null,
@@ -810,12 +813,15 @@ export default function App() {
         status: newCust.status || 'aktif'
       }]);
 
-      if (error) console.warn('Insert customer note:', error.message);
-      setCustomers([newCust, ...customers]);
+      // Dulu error hanya di-console.warn dan pelanggan tetap tampil: kelihatan tersimpan padahal tidak.
+      if (error) throw error;
+      setCustomers([{ ...newCust, due_date: newCust.dueDate }, ...customers]);
       setShowAddCustomer(false);
-      if (!error) notifySaved('Pelanggan berhasil ditambahkan');
+      notifySaved('Pelanggan berhasil ditambahkan');
+      return true;
     } catch (e) {
       alert('Gagal menambah pelanggan: ' + e.message);
+      return false;
     }
   };
 
@@ -1326,7 +1332,7 @@ export default function App() {
                <Instansi session={effectiveSession} />
             } />
             <Route path="/pelanggan-runsnet-baru" element={
-              <TambahPelangganRunsnet session={session} />
+              <TambahPelangganRunsnet session={session} onSaved={refetchCustomers} />
             } />
             <Route path="/aktivitas" element={
               <Aktivitas

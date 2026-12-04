@@ -50,6 +50,31 @@ export function buildCustomerPayload(form) {
   };
 }
 
+// Baris tabel customers KAsir untuk pelanggan yang baru didaftarkan ke Runsnet, supaya isian form (HP, alamat,
+// titik, paket, harga, jatuh tempo) langsung ada di Kasir, tidak menunggu sinkron Runsnet yang cuma membawa
+// nama/paket/status. custId null (Customer ID belum ketemu) -> id sementara, custid diisi saat disamakan nanti.
+export function buildKasirCustomer(form, { custId, packageName, coord }) {
+  const username = (form.username || '').trim() || (custId ? `${custId}@runsnet.id` : '');
+  const isolir = String(form.tanggalIsolir || '');
+  return {
+    id: custId || `CUST-${Date.now()}`,
+    custid: custId || null,
+    customer_id: custId || null,
+    pppoe_id: username || null,
+    name: (form.nama || '').trim(),
+    phone: sanitizePhoneForRunsnet(form.kontak) || null,
+    address: (form.alamat || '').trim() || null,
+    lat: coord ? Number(coord.lat) : null,
+    lng: coord ? Number(coord.lng) : null,
+    package: packageName || null,
+    price: Number(form.biayaBulanan) || null,
+    due_date: Number(isolir.length > 2 ? isolir.slice(8, 10) : isolir) || null,
+    status: 'aktif',
+    source: 'Runsnet',
+    last_synced: new Date().toISOString(),
+  };
+}
+
 // Validasi per-tahap untuk wizard "Tambah Pelanggan" — dikelompokkan sesuai step di UI (lihat
 // TambahPelangganRunsnet.jsx). validateCustomerForm (di bawah) DIDERIVASI dari fungsi ini (flatMap
 // step 1-3), jadi keduanya otomatis tetap sinkron — tidak ada lagi daftar duplikat yang perlu dijaga

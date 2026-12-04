@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { X, Calendar, Wifi, RefreshCw, Key, Search, Phone, Network } from 'lucide-react';
+import { X, Calendar, Wifi, RefreshCw, Key, Search, Phone, Network, MapPin } from 'lucide-react';
+import LocationPicker from './LocationPicker';
+import MoneyInput from './MoneyInput';
 import { formatRupiah } from '../utils/format';
 import { fetchCustomerByPppoe } from '../utils/billingApi';
 
@@ -19,6 +21,9 @@ const AddCustomerModal = ({ show, packages = [], companyInfo, onClose, onAdd }) 
   const [macAddress, setMacAddress] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
   const [routerName, setRouterName] = useState('');
+  const [price, setPrice] = useState('');
+  const [odpName, setOdpName] = useState('');
+  const [coord, setCoord] = useState(null);
 
   if (!show) return null;
 
@@ -39,12 +44,13 @@ const AddCustomerModal = ({ show, packages = [], companyInfo, onClose, onAdd }) 
       setName(c.name || '');
       setNickname(c.nickname || '');
       setAddress(c.address || '');
-      setPhone(c.phone || '');
+      setPhone(String(c.phone || '').replace(/\D/g, ''));
       setIpAddress(c.ip_address || c.ipAddress || '');
       setMacAddress(c.mac_address || c.macAddress || '');
       setSerialNumber(c.serial_number || c.serialNumber || '');
       setRouterName(c.router_name || c.routerName || '');
       if (c.package) setSelectedPackage(c.package);
+      if (c.price) setPrice(c.price);
       if (c.due_date) setDueDate(c.due_date.toString());
       setEbillingMessage({ type: 'success', text: `Data E-Billing terhubung! custid: ${c.custid || c.id}, Nama: ${c.name}` });
     } else {
@@ -52,7 +58,7 @@ const AddCustomerModal = ({ show, packages = [], companyInfo, onClose, onAdd }) 
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const newCustomer = {
       id: custid ? custid : `CUST-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -70,10 +76,15 @@ const AddCustomerModal = ({ show, packages = [], companyInfo, onClose, onAdd }) 
       serial_number: serialNumber,
       router_name: routerName,
       package: selectedPackage,
+      price: Number(price) || null,
+      odp_name: odpName.trim() || null,
+      lat: coord?.lat ?? null,
+      lng: coord?.lng ?? null,
       status: 'aktif',
       dueDate: parseInt(dueDate) || 15
     };
-    onAdd(newCustomer);
+    // Form hanya dikosongkan kalau benar-benar tersimpan; gagal -> isian tetap supaya tidak hilang.
+    if (!(await onAdd(newCustomer))) return;
 
     // Reset state
     setPppoeId('');
@@ -84,6 +95,13 @@ const AddCustomerModal = ({ show, packages = [], companyInfo, onClose, onAdd }) 
     setIpAddress('');
     setSelectedPackage('');
     setDueDate('');
+    setCustid('');
+    setMacAddress('');
+    setSerialNumber('');
+    setRouterName('');
+    setPrice('');
+    setOdpName('');
+    setCoord(null);
     setEbillingMessage(null);
   };
 
@@ -137,6 +155,17 @@ const AddCustomerModal = ({ show, packages = [], companyInfo, onClose, onAdd }) 
             )}
           </div>
 
+          <div>
+            <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">ID Pelanggan (Runsnet)</label>
+            <input
+              type="text"
+              value={custid}
+              onChange={(e) => setCustid(e.target.value.trim())}
+              className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm font-mono"
+              placeholder="17060001234 (kosongkan kalau belum ada)"
+            />
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Nama Lengkap</label>
@@ -167,9 +196,10 @@ const AddCustomerModal = ({ show, packages = [], companyInfo, onClose, onAdd }) 
                 <Phone size={12}/> No. WhatsApp / HP
               </label>
               <input 
-                type="text" 
+                type="tel"
+                inputMode="numeric"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
                 className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm" 
                 placeholder="081234567890"
               />
@@ -205,7 +235,11 @@ const AddCustomerModal = ({ show, packages = [], companyInfo, onClose, onAdd }) 
             <select 
               required 
               value={selectedPackage}
-              onChange={(e) => setSelectedPackage(e.target.value)}
+              onChange={(e) => {
+                setSelectedPackage(e.target.value);
+                const pkg = packages.find((p) => p.name === e.target.value);
+                if (pkg) setPrice(pkg.price);
+              }}
               className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm font-bold text-gray-700"
             >
               <option value="">-- Pilih Paket Internet --</option>
@@ -213,6 +247,18 @@ const AddCustomerModal = ({ show, packages = [], companyInfo, onClose, onAdd }) 
                 <option key={pkg.id} value={pkg.name}>{pkg.name} - {formatRupiah(pkg.price)}</option>
               ))}
             </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">Harga / Bulan</label>
+              <MoneyInput value={price} onValueChange={setPrice} prefix="Rp" className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-gray-500 mb-1 uppercase">ODP</label>
+              <input type="text" value={odpName} onChange={(e) => setOdpName(e.target.value)} placeholder="ODP-01"
+                className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm" />
+            </div>
           </div>
 
           <div>
@@ -230,6 +276,12 @@ const AddCustomerModal = ({ show, packages = [], companyInfo, onClose, onAdd }) 
                  placeholder="Tgl (1-31)"
                />
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-bold text-gray-500 uppercase flex items-center gap-1"><MapPin size={12} /> Titik Koordinat</label>
+            <p className="text-[11px] font-mono text-gray-600">{coord ? `${coord.lat}, ${coord.lng}` : 'Belum ada titik'}</p>
+            <LocationPicker value={coord} onChange={setCoord} />
           </div>
 
           <button type="submit" className="w-full bg-blue-600 text-white font-bold py-3.5 rounded-xl mt-4 hover:bg-blue-700 shadow-md active:scale-95 transition-all">
