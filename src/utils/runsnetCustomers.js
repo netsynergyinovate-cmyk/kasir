@@ -71,8 +71,11 @@ export function planAutoSync({ runsnetCustomers, kasirCustomers, runsnetPackages
 
   const packageUpdates = [];
   const packageInserts = [];
+  const seen = new Set(); // Runsnet bisa punya nama paket dobel: cukup satu yang diproses
   runsnetPackages.forEach((p) => {
-    if (!p.name || !(p.price > 0)) return;
+    const key = String(p.name || '').trim().toUpperCase();
+    if (!key || !(p.price > 0) || seen.has(key)) return;
+    seen.add(key);
     const existing = kasirPackages.find((k) => sameName(k.name, p.name));
     if (!existing) packageInserts.push({ name: p.name, price: p.price });
     else if (Number(existing.price) !== p.price) packageUpdates.push({ id: existing.id, price: p.price });

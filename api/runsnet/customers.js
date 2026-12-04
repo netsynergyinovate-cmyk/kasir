@@ -21,9 +21,10 @@ async function autoSync(adminClient) {
     ...plan.customerUpdates.map(({ id, ...row }) => adminClient.from('customers').update(row).eq('id', id)),
     ...plan.packageUpdates.map(({ id, ...row }) => adminClient.from('packages').update(row).eq('id', id)),
     plan.customerInserts.length && adminClient.from('customers').insert(plan.customerInserts),
-    plan.packageInserts.length && adminClient.from('packages').insert(plan.packageInserts),
+    // Satu per satu: nama yang sudah ditambah HP lain bersamaan ditolak index unik (23505) dan dilewati.
+    ...plan.packageInserts.map((row) => adminClient.from('packages').insert(row)),
   ].filter(Boolean);
-  const failed = (await Promise.all(writes)).find((r) => r.error);
+  const failed = (await Promise.all(writes)).find((r) => r.error && r.error.code !== '23505');
   if (failed) throw failed.error;
   return Object.fromEntries(Object.entries(plan).map(([k, v]) => [k, v.length]));
 }

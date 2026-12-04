@@ -114,4 +114,9 @@ describe('planAutoSync', () => {
     expect(packageUpdates).toEqual([{ id: 1, price: 200000 }]);
     expect(packageInserts).toEqual([{ name: 'NET 30 Mbps', price: 300000 }]);
   });
+
+  it('nama paket dobel di Runsnet hanya ditambah sekali', () => {
+    const { packageInserts } = run({ runsnetPackages: [{ name: 'NET 30 Mbps', price: 300000 }, { name: ' net 30 mbps', price: 300000 }] });
+    expect(packageInserts).toEqual([{ name: 'NET 30 Mbps', price: 300000 }]);
+  });
 });

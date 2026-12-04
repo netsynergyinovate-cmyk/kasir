@@ -992,7 +992,7 @@ export default function App() {
       if (error) throw error;
       if (data) setPackages([...packages, ...data]);
     } catch (e) {
-      alert('Gagal menambah paket: ' + e.message);
+      alert(e.code === '23505' ? 'Paket dengan nama itu sudah ada.' : 'Gagal menambah paket: ' + e.message);
     }
   };
 
