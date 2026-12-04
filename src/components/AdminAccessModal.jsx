@@ -146,7 +146,10 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
     setIsSaving(true);
     setSaved(false);
     try {
+      const raw = admin.allowed_paths;
       const newAllowedPaths = {
+        // Kunci yang diatur di tempat lain (mis. wa_phone/isolir_reminder di Pengingat Admin) tetap dipertahankan.
+        ...(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}),
         paths: menus,
         permissions: permissions,
         map_icon: { type: iconType, color: iconColor, label: iconLabel },

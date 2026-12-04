@@ -203,6 +203,9 @@ export function normalizeAdminAccess(allowedPaths) {
       work_range: allowedPaths.work_range && typeof allowedPaths.work_range === 'object' ? allowedPaths.work_range : null,
       no_commission: Boolean(allowedPaths.no_commission),
       hide_location: Boolean(allowedPaths.hide_location),
+      // Pengaturan > Pengingat Admin: nomor WA admin + pengingat isolir otomatis tiap 3 jam.
+      wa_phone: String(allowedPaths.wa_phone || ''),
+      isolir_reminder: Boolean(allowedPaths.isolir_reminder),
     };
   }
 
