@@ -31,9 +31,11 @@ describe('planAdminReminders', () => {
     expect(plan[1].customers.map((c) => c.id)).toEqual(['c1', 'c4']);
   });
 
-  it('tidak mengikutkan pelanggan yang dikecualikan superadmin', () => {
-    const plan = planAdminReminders({ admins: [admin('a1')], customers, transactions, now, excludedIds: ['c1'] });
-    expect(plan[0].customers.map((c) => c.id)).toEqual(['c4']);
+  it('hanya mengikutkan pelanggan yang dipilih superadmin (yang tidak isolir tetap tidak dikirim)', () => {
+    const pick = (includedIds) => planAdminReminders({ admins: [admin('a1')], customers, transactions, now, includedIds })[0].customers.map((c) => c.id);
+    expect(pick(['c4', 'c3'])).toEqual(['c4']);
+    expect(pick([])).toEqual([]);
+    expect(pick(null)).toEqual(['c1', 'c4']);
   });
 
   it('melewati admin tanpa nomor WA, dan mode otomatis hanya admin yang diaktifkan', () => {

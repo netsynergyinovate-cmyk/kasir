@@ -601,7 +601,7 @@ const TambahPelangganRunsnet = ({ session }) => {
         </div>
       )}
 
-      <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white/95 backdrop-blur-md border-t border-gray-100 shadow-[0_-6px_20px_rgba(15,23,42,0.05)] h-[72px] flex items-center gap-3 px-4 z-20 web:sticky web:bottom-4 web:left-auto web:right-auto web:max-w-none web:mx-0 web:mt-6 web:rounded-2xl web:border web:justify-end">
+      <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white/95 backdrop-blur-md border-t border-gray-100 shadow-[0_-6px_20px_rgba(15,23,42,0.05)] h-[calc(72px+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] flex items-center gap-3 px-4 z-20 web:sticky web:bottom-4 web:left-auto web:right-auto web:max-w-none web:mx-0 web:mt-6 web:rounded-2xl web:border web:justify-end">
         {successInfo ? (
           <>
             <button

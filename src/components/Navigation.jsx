@@ -29,12 +29,13 @@ const NavItem = ({ to, icon: Icon, label }) => (
 
 // allowedPaths: menu KHUSUS admin ini (admin_profiles.allowed_paths), diatur superadmin per akun — lihat
 // utils/permissions.js. null berarti belum diatur, pakai daftar bawaan (perilaku lama, semua admin sama).
+// Tinggi + padding safe-area: di HP Android (edge-to-edge, viewport-fit=cover) nav putih menutupi area bilah gestur.
 // Gaya dock minimalis (bar tipis + FAB melayang di tengah), lihat mockup ref.html di root proyek.
 const Navigation = ({ role, allowedPaths }) => {
   const can = (path) => isPathAllowedForRole(role, path, allowedPaths);
 
   return (
-    <nav className="bg-white/95 backdrop-blur-md border-t border-slate-200/80 h-14 flex justify-between items-center px-2 z-20 shadow-[0_-2px_12px_rgba(0,0,0,0.05)] shrink-0 fixed bottom-0 left-0 right-0 max-w-md mx-auto print:hidden">
+    <nav className="bg-white/95 backdrop-blur-md border-t border-slate-200/80 h-[calc(3.5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] flex justify-between items-center px-2 z-20 shadow-[0_-2px_12px_rgba(0,0,0,0.05)] shrink-0 fixed bottom-0 left-0 right-0 max-w-md mx-auto print:hidden">
       <div className="flex w-full justify-between items-center relative">
         <div className="flex justify-around w-[42%]">
           {can('/') && <NavItem to="/" icon={Home} label="Beranda" />}

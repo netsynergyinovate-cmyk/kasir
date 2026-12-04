@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
-import { BellRing, Send, Loader2, Eye, Save, CheckCircle2, XCircle, History, RefreshCw, Users, Info } from 'lucide-react';
+import { BellRing, Send, Loader2, Eye, Save, CheckCircle2, XCircle, History, RefreshCw, Users, Info, Search, ListChecks } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import ToggleSwitch from './ToggleSwitch';
 import SheetModal from './SheetModal';
 import { normalizeAdminAccess } from '../utils/permissions';
-import { planAdminReminders, buildAdminIsolirMessage, adminWaPhone, dueIsolirCustomers } from '../utils/isolirReminder';
+import { planAdminReminders, buildAdminIsolirMessage, adminWaPhone, dueIsolirCustomers, isIsolir } from '../utils/isolirReminder';
 import { cleanPhoneNumber } from '../utils/whatsappTemplates';
 
 const fetchLogs = () => supabase.from('whatsapp_logs').select('*').eq('kind', 'admin_reminder')
@@ -19,7 +19,7 @@ const logError = (log) => {
 const INFO_TEXT = [
   'Admin menerima WA berisi daftar pelanggan ISOLIR miliknya (sesuai akses pelanggan admin; admin tanpa batasan menerima semua) yang belum ada transaksi bulan ini, lengkap dengan alamat, paket, nomor HP, ODP dan titik GPS.',
   'Otomatis: bila saklar Otomatis admin aktif, dikirim tiap 3 jam (07.00, 10.00, 13.00, 16.00, 19.00 WIB) selama masih ada yang belum bayar. Jadwal bisa terlambat beberapa menit.',
-  'Pelanggan yang Diingatkan: lepas centang agar pelanggan tidak dikirim ke admin mana pun (manual & otomatis).',
+  'Pelanggan yang Diingatkan: tekan Pilih Pelanggan lalu centang pelanggan mana saja (dari semua pelanggan). Hanya yang dicentang yang diingatkan, dan baru dikirim saat statusnya ISOLIR & belum bayar bulan ini.',
   'Riwayat Pengiriman: ketuk baris untuk melihat isi pesan yang dikirim.',
 ].join('\n\n');
 
@@ -35,9 +35,11 @@ export default function AdminIsolirReminderPanel({ customers = [], transactions 
   const [preview, setPreview] = useState(null); // { title, message }
   const [logs, setLogs] = useState([]);
   const [logsLoading, setLogsLoading] = useState(false);
-  const [excluded, setExcluded] = useState([]); // company_settings.isolir_reminder_excluded
-  const [excludedSupported, setExcludedSupported] = useState(true);
-  const [showAllDue, setShowAllDue] = useState(false);
+  const [picked, setPicked] = useState([]); // company_settings.isolir_reminder_customers
+  const [pickSupported, setPickSupported] = useState(true);
+  const [showPicker, setShowPicker] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState('');
+  const [pickerFilter, setPickerFilter] = useState('all'); // all | picked | due
 
   const reloadLogs = () => {
     setLogsLoading(true);
@@ -52,8 +54,8 @@ export default function AdminIsolirReminderPanel({ customers = [], transactions 
       supabase.from('company_settings').select('*').eq('id', 1).maybeSingle(),
     ]).then(([{ data: profiles, error }, { data: rows }, { data: logRows }, { data: settings }]) => {
       setLogs(logRows || []);
-      setExcluded(settings?.isolir_reminder_excluded || []);
-      setExcludedSupported(Boolean(settings) && 'isolir_reminder_excluded' in settings);
+      setPicked(settings?.isolir_reminder_customers || []);
+      setPickSupported(Boolean(settings) && 'isolir_reminder_customers' in settings);
       if (error) alert('Gagal memuat admin: ' + error.message);
       const list = (profiles || []).filter((a) => a.role !== 'superadmin');
       setAdmins(list);
@@ -63,24 +65,32 @@ export default function AdminIsolirReminderPanel({ customers = [], transactions 
     });
   }, []);
 
-  const plan = planAdminReminders({ admins, accessRows, customers, transactions, all: true, excludedIds: excluded });
+  const plan = planAdminReminders({ admins, accessRows, customers, transactions, all: true, includedIds: pickSupported ? picked : null });
   const due = dueIsolirCustomers(customers, transactions);
-  const excludedSet = new Set(excluded.map(String));
+  const dueIds = new Set(due.map((c) => String(c.id)));
+  const pickedSet = new Set(picked.map(String));
 
-  // Centang = ikut diingatkan; disimpan langsung sebagai daftar pengecualian global (manual & otomatis).
-  const saveExcluded = async (next) => {
-    const prev = excluded;
-    setExcluded(next);
-    const { error } = await supabase.from('company_settings').update({ isolir_reminder_excluded: next }).eq('id', 1);
+  // Centang = pelanggan dipilih untuk diingatkan (tetap hanya dikirim saat isolir & belum bayar); disimpan langsung.
+  const savePicked = async (next) => {
+    const prev = picked;
+    setPicked(next);
+    const { error } = await supabase.from('company_settings').update({ isolir_reminder_customers: next }).eq('id', 1);
     if (error) {
-      setExcluded(prev);
+      setPicked(prev);
       alert('Gagal menyimpan pilihan pelanggan: ' + error.message + '. Jalankan supabase_isolir_reminder.sql di Supabase SQL Editor.');
     }
   };
   const toggleCustomer = (id) => {
     const key = String(id);
-    saveExcluded(excludedSet.has(key) ? excluded.filter((x) => String(x) !== key) : [...excluded, key]);
+    savePicked(pickedSet.has(key) ? picked.filter((x) => String(x) !== key) : [...picked, key]);
   };
+  const q = pickerQuery.trim().toLowerCase();
+  const pickerList = customers
+    .filter((c) => (pickerFilter === 'picked' ? pickedSet.has(String(c.id)) : pickerFilter === 'due' ? dueIds.has(String(c.id)) : true))
+    .filter((c) => !q || [c.name, c.custid, c.customer_id, c.pppoe_id, c.address].some((v) => String(v || '').toLowerCase().includes(q)))
+    .sort((a, b) => Number(dueIds.has(String(b.id))) - Number(dueIds.has(String(a.id))) || String(a.name || '').localeCompare(String(b.name || '')));
+  const pickedDue = due.filter((c) => pickedSet.has(String(c.id))).length;
+
   const messageFor = ({ admin, customers: list }) => buildAdminIsolirMessage({
     adminName: admin.full_name,
     customers: list,
@@ -163,50 +173,70 @@ export default function AdminIsolirReminderPanel({ customers = [], transactions 
         </button>
       </div>
 
-      <div className="bg-white rounded-xl border border-gray-100 p-3 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-black text-gray-700 flex items-center gap-1.5">
-            <Users size={13} className="text-gray-400" /> Pelanggan yang Diingatkan
-            <span className="font-semibold text-gray-400">({due.filter((c) => !excludedSet.has(String(c.id))).length} dari {due.length})</span>
-          </h3>
-          {due.length > 0 && (
-            <div className="flex gap-1 text-[10px] font-bold">
-              <button type="button" disabled={!excludedSupported} onClick={() => saveExcluded(excluded.filter((x) => !due.some((c) => String(c.id) === String(x))))} className="px-2 py-0.5 rounded-md bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-50">Semua</button>
-              <button type="button" disabled={!excludedSupported} onClick={() => saveExcluded([...new Set([...excluded.map(String), ...due.map((c) => String(c.id))])])} className="px-2 py-0.5 rounded-md bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-50">Kosongkan</button>
-            </div>
-          )}
+      <div className="bg-white rounded-xl border border-gray-100 p-3 flex items-center gap-2">
+        <Users size={16} className="text-gray-400 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-black text-gray-700">Pelanggan yang Diingatkan</p>
+          <p className="text-[10px] text-gray-500">
+            {pickSupported
+              ? `${picked.length} dipilih · ${pickedDue} sedang isolir belum bayar`
+              : 'Belum bisa memilih: jalankan supabase_isolir_reminder.sql. Sementara semua isolir ikut.'}
+          </p>
         </div>
-        {!excludedSupported && (
-          <p className="text-[10px] text-amber-700 bg-amber-50 rounded-md p-2">Pilihan belum bisa disimpan: jalankan <b>supabase_isolir_reminder.sql</b> di Supabase SQL Editor. Sementara semua pelanggan diikutkan.</p>
-        )}
-        {!due.length && <p className="text-[11px] text-emerald-600 text-center py-2">Tidak ada pelanggan isolir yang belum bayar.</p>}
-        <div className="divide-y divide-gray-50">
-          {(showAllDue ? due : due.slice(0, 8)).map((c) => (
-            <label key={c.id} className="flex items-start gap-2 py-1.5 px-1 cursor-pointer hover:bg-gray-50 rounded-md">
-              <input
-                type="checkbox"
-                checked={!excludedSet.has(String(c.id))}
-                disabled={!excludedSupported}
-                onChange={() => toggleCustomer(c.id)}
-                className="mt-0.5 accent-rose-600"
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[11px] font-bold text-gray-800 truncate">
-                  {c.name} <span className="font-medium text-gray-400">{c.custid || c.customer_id || ''}</span>
-                </span>
-                <span className="block text-[10px] text-gray-500 truncate">
-                  {c.address || 'Alamat belum diisi'}{c.lat && c.lng ? ' · 📍GPS' : ''}
-                </span>
-              </span>
-            </label>
-          ))}
-        </div>
-        {due.length > 8 && (
-          <button type="button" onClick={() => setShowAllDue((v) => !v)} className="w-full text-[11px] font-bold text-blue-600 py-1">
-            {showAllDue ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${due.length})`}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => setShowPicker(true)}
+          disabled={!pickSupported}
+          className="shrink-0 flex items-center gap-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-xs rounded-lg px-3 py-2"
+        >
+          <ListChecks size={13} /> Pilih Pelanggan
+        </button>
       </div>
+
+      {showPicker && (
+        <SheetModal title={`Pilih Pelanggan (${picked.length} dipilih)`} onClose={() => setShowPicker(false)}>
+          <p className="text-[10px] text-gray-500 -mt-2">Hanya pelanggan yang dicentang yang diingatkan ke admin, dan baru dikirim saat statusnya ISOLIR & belum bayar bulan ini.</p>
+          <div className="relative">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              value={pickerQuery}
+              onChange={(e) => setPickerQuery(e.target.value)}
+              placeholder="Cari nama, ID, alamat…"
+              aria-label="Cari pelanggan"
+              className="w-full border border-gray-200 rounded-lg pl-8 pr-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-200"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold">
+            {[['all', `Semua (${customers.length})`], ['picked', `Dipilih (${picked.length})`], ['due', `Isolir belum bayar (${due.length})`]].map(([key, label]) => (
+              <button key={key} type="button" onClick={() => setPickerFilter(key)} className={`px-2 py-1 rounded-md ${pickerFilter === key ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>{label}</button>
+            ))}
+            <span className="flex-1" />
+            <button type="button" onClick={() => savePicked([...new Set([...picked.map(String), ...pickerList.map((c) => String(c.id))])])} className="px-2 py-1 rounded-md bg-gray-100 text-gray-600 hover:bg-gray-200">Centang tampil</button>
+            <button type="button" onClick={() => { const shown = new Set(pickerList.map((c) => String(c.id))); savePicked(picked.filter((x) => !shown.has(String(x)))); }} className="px-2 py-1 rounded-md bg-gray-100 text-gray-600 hover:bg-gray-200">Lepas tampil</button>
+          </div>
+          <div className="divide-y divide-gray-50 max-h-[50vh] overflow-y-auto -mx-1">
+            {!pickerList.length && <p className="text-[11px] text-gray-400 text-center py-4">Tidak ada pelanggan.</p>}
+            {pickerList.map((c) => {
+              const key = String(c.id);
+              const badge = dueIds.has(key)
+                ? ['Isolir · belum bayar', 'bg-rose-50 text-rose-700']
+                : isIsolir(c) ? ['Isolir · sudah bayar', 'bg-amber-50 text-amber-700'] : ['Aktif', 'bg-gray-100 text-gray-500'];
+              return (
+                <label key={key} className="flex items-start gap-2 py-1.5 px-1 cursor-pointer hover:bg-gray-50 rounded-md">
+                  <input type="checkbox" checked={pickedSet.has(key)} onChange={() => toggleCustomer(c.id)} className="mt-0.5 accent-blue-600" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[11px] font-bold text-gray-800 truncate">
+                      {c.name} <span className="font-medium text-gray-400">{c.custid || c.customer_id || ''}</span>
+                    </span>
+                    <span className="block text-[10px] text-gray-500 truncate">{c.address || 'Alamat belum diisi'}{c.lat && c.lng ? ' · 📍GPS' : ''}</span>
+                  </span>
+                  <span className={`shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded ${badge[1]}`}>{badge[0]}</span>
+                </label>
+              );
+            })}
+          </div>
+        </SheetModal>
+      )}
 
       {loading && <div className="flex justify-center py-6"><Loader2 size={18} className="animate-spin text-gray-400" /></div>}
       {!loading && !admins.length && <p className="text-xs text-gray-400 text-center py-6">Belum ada akun admin.</p>}

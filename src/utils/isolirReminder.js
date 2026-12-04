@@ -44,10 +44,11 @@ export const dueIsolirCustomers = (customers, transactions, now = new Date()) =>
   return customers.filter((c) => isIsolir(c) && !hasPaid(c, keys));
 };
 
-// excludedIds: company_settings.isolir_reminder_excluded, pelanggan yang tidak diikutkan superadmin.
-export function planAdminReminders({ admins = [], accessRows = [], customers = [], transactions = [], now = new Date(), onlyAuto = false, all = false, excludedIds = [] }) {
-  const excluded = new Set(excludedIds.map(String));
-  const due = dueIsolirCustomers(customers, transactions, now).filter((c) => !excluded.has(String(c.id)));
+// includedIds: company_settings.isolir_reminder_customers, pelanggan yang DIPILIH superadmin untuk diingatkan
+// (tetap hanya bila sedang isolir & belum bayar). null = kolom belum ada (migrasi belum jalan) -> semua ikut.
+export function planAdminReminders({ admins = [], accessRows = [], customers = [], transactions = [], now = new Date(), onlyAuto = false, all = false, includedIds = null }) {
+  const included = includedIds && new Set(includedIds.map(String));
+  const due = dueIsolirCustomers(customers, transactions, now).filter((c) => !included || included.has(String(c.id)));
   const byAdmin = new Map();
   for (const row of accessRows) {
     if (!byAdmin.has(row.admin_id)) byAdmin.set(row.admin_id, new Set());
