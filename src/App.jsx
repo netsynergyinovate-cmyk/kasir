@@ -37,6 +37,7 @@ const StartOnWork = lazy(() => import('./pages/StartOnWork'));
 import RunsnetSyncToast from './components/RunsnetSyncToast';
 import SavedToast from './components/SavedToast';
 import { notifySaved } from './utils/savedToast';
+import { buildEditChanges } from './utils/customerEditLog';
 import { customerVisitStatus } from './utils/visits';
 import { describeRouteError } from './utils/dbErrors';
 import { useShareLocation } from './hooks/useShareLocation';
@@ -841,8 +842,10 @@ export default function App() {
       alert('Gagal menyimpan rute: ' + describeRouteError(error));
       return false;
     }
+    const before = customers.find((c) => c.id === id);
     setCustomers(prev => prev.map(c => (c.id === id ? { ...c, ...patch } : c)));
     notifySaved();
+    logCustomerEdit(before, patch);
     return true;
   };
 
@@ -880,6 +883,21 @@ export default function App() {
   const refetchCustomers = async () => {
     const { data, error } = await supabase.from('customers').select('*').order('created_at', { ascending: false });
     if (!error && data) setCustomers(data);
+  };
+
+  // Catat editan nama/no HP/titik (customer_edit_logs) untuk tombol "Push Runsnet" di halaman Pelanggan.
+  // Gagal mencatat (mis. tabel belum dibuat) tidak menggagalkan simpan.
+  const logCustomerEdit = async (before, after) => {
+    const changes = before && buildEditChanges(before, after);
+    if (!changes) return;
+    const { error } = await supabase.from('customer_edit_logs').insert({
+      customer_id: String(before.id),
+      custid: after.custid || before.custid || before.customer_id || null,
+      customer_name: after.name || before.name || null,
+      changes,
+      edited_by: session?.profile?.full_name || null,
+    });
+    if (error) console.warn('Log editan pelanggan belum tercatat (jalankan supabase_customer_edit_logs.sql):', error.message);
   };
 
   const handleUpdateCustomerDB = async (updatedCustomer) => {
@@ -923,21 +941,7 @@ export default function App() {
       const dueDate = Number(updatedCustomer.dueDate ?? updatedCustomer.due_date) || null;
       setCustomers(prev => prev.map(c => c.id === updatedCustomer.id ? { ...c, ...updatedCustomer, due_date: dueDate, ...(nocEdited ? { noc_synced_at: null } : {}) } : c));
       notifySaved('Data pelanggan berhasil tersimpan');
-
-      // Nama, no HP & titik ikut ditulis ke Runsnet (api/runsnet/customer.js update-customer); paket tidak.
-      const custid = updatedCustomer.custid || updatedCustomer.customer_id;
-      const runsnetEdited = custid && ['name', 'phone', 'lat', 'lng']
-        .some((k) => k in updatedCustomer && String(updatedCustomer[k] ?? '') !== String(before?.[k] ?? ''));
-      if (runsnetEdited) {
-        const res = await fetch('/api/runsnet/customer', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
-          body: JSON.stringify({ action: 'update-customer', custid, name: updatedCustomer.name, phone: updatedCustomer.phone, lat: updatedCustomer.lat, lng: updatedCustomer.lng }),
-        }).catch((err) => ({ ok: false, json: async () => ({ error: err.message }) }));
-        const body = await res.json().catch(() => ({}));
-        if (res.ok && body.status === 'updated') notifySaved('Runsnet ikut diperbarui');
-        else if (!res.ok) alert('Tersimpan di Kasir, tapi Runsnet gagal diperbarui: ' + (body.error || `HTTP ${res.status}`) + '\nNama di Kasir bisa kembali ke nama Runsnet saat sinkron berikutnya.');
-      }
+      logCustomerEdit(before, updatedCustomer);
     } catch (e) {
       console.error('Error updating customer:', e);
       alert('Gagal memperbarui data pelanggan!');
