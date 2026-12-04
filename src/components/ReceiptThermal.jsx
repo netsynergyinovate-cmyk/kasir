@@ -6,6 +6,7 @@ import { buildReceiptLines } from '../utils/receiptLines';
 import { loadReceiptLogo } from '../utils/receiptLogo';
 import { formatPaymentInvoiceMessage } from '../utils/whatsappTemplates';
 import { hasPermission } from '../utils/permissions';
+import { askWaPhone, isWaPhone } from '../utils/askWaPhone';
 
 const TOAST_MS = 4000;
 
@@ -97,11 +98,9 @@ const ReceiptThermal = ({ transaction, customer, companyInfo, session, onClose, 
   const handleSendWhatsAppInvoice = async () => {
     // Tombol ini sendiri yang mengirim: simpan tanpa kirim otomatis, kalau tidak pelanggan menerima invoice dua kali.
     if (!(await ensureSaved({ skipWa: true }))) return;
-    const phone = customer?.phone || transaction?.customerPhone || transaction?.phone;
-    if (!phone) {
-      alert('Pelanggan tidak memiliki nomor WhatsApp yang terdaftar.');
-      return;
-    }
+    let phone = customer?.phone || transaction?.customerPhone || transaction?.phone;
+    if (!isWaPhone(phone)) phone = await askWaPhone(customer, customer?.name || transaction.customerName);
+    if (!phone) return;
 
     setIsSendingWa(true);
     try {
@@ -115,7 +114,7 @@ const ReceiptThermal = ({ transaction, customer, companyInfo, session, onClose, 
           body: JSON.stringify({
             action: 'send-invoice',
             transaction,
-            customer: customer || { name: transaction.customerName || transaction.customer_name, phone },
+            customer: { ...(customer || { name: transaction.customerName || transaction.customer_name }), phone },
             companyInfo,
             senderName: session?.profile?.full_name || 'Admin Kasir'
           })
