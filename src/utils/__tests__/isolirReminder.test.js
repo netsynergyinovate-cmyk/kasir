@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { isIsolir, planAdminReminders, buildAdminIsolirMessage } from '../isolirReminder';
+import { isIsolir, isIsolirToday, isolirSincePatches, planAdminReminders, buildAdminIsolirMessage } from '../isolirReminder';
 
 const now = new Date('2026-12-04T09:00:00+07:00');
-const cust = (id, extra = {}) => ({ id, name: `Pel ${id}`, status: 'isolir', price: 150000, ...extra });
+// isolir_since null = baru terdeteksi isolir -> dihitung isolir hari ini.
+const cust = (id, extra = {}) => ({ id, name: `Pel ${id}`, status: 'isolir', price: 150000, isolir_since: null, ...extra });
 const admin = (id, extra = {}) => ({ id, full_name: `Admin ${id}`, role: 'admin', allowed_paths: { wa_phone: '0812', isolir_reminder: true, ...extra } });
 
 describe('isIsolir', () => {
@@ -10,6 +11,33 @@ describe('isIsolir', () => {
     expect(isIsolir({ status: 'aktif' })).toBe(false);
     expect(isIsolir({ status: 'isolir' })).toBe(true);
     expect(isIsolir({ status: 'aktif', noc_isolir: true })).toBe(true);
+    expect(isIsolir({ status: 'terminate', noc_isolir: true })).toBe(false);
+  });
+});
+
+describe('isIsolirToday', () => {
+  it('hanya jatuh tempo hari ini atau mulai isolir hari ini (WIB)', () => {
+    expect(isIsolirToday({ due_date: 4, isolir_since: '2026-11-01T00:00:00Z' }, now)).toBe(true);
+    expect(isIsolirToday({ due_date: 3, isolir_since: '2026-12-03T10:00:00+07:00' }, now)).toBe(false);
+    expect(isIsolirToday({ isolir_since: '2026-12-04T00:30:00+07:00' }, now)).toBe(true);
+    expect(isIsolirToday({ isolir_since: null }, now)).toBe(true);
+    expect(isIsolirToday({ due_date: 20 }, now)).toBe(false); // kolom isolir_since belum ada
+    expect(isIsolirToday({ due_date: 31 }, new Date('2026-11-30T09:00:00+07:00'))).toBe(true); // akhir bulan
+  });
+});
+
+describe('isolirSincePatches', () => {
+  it('mencatat mulai isolir dari NOC dan menghapusnya saat aktif lagi', () => {
+    const rows = [
+      { id: 'a', custid: '100', status: 'aktif', noc_isolir: false, isolir_since: null },
+      { id: 'b', custid: '200', status: 'aktif', noc_isolir: true, isolir_since: '2026-12-01T00:00:00Z' },
+      { id: 'c', custid: '300', status: 'aktif', noc_isolir: true, isolir_since: '2026-12-01T00:00:00Z' },
+    ];
+    const noc = [{ pppoeUsername: '100@net', billingStatus: 'isolir' }, { pppoeUsername: '200', billingStatus: 'active' }, { pppoeUsername: '300', billingStatus: 'isolir' }];
+    expect(isolirSincePatches(rows, noc, now)).toEqual([
+      { id: 'a', patch: { noc_isolir: true, isolir_since: now.toISOString() } },
+      { id: 'b', patch: { noc_isolir: false, isolir_since: null } },
+    ]);
   });
 });
 
@@ -19,6 +47,11 @@ describe('planAdminReminders', () => {
     { customer_id: 'c2', date: '2026-12-02T10:00:00+07:00' }, // sudah bayar bulan ini
     { customer_name: 'Pel c4', date: '2026-11-20T10:00:00+07:00' }, // bulan lalu: tetap ditagih
   ];
+
+  it('tidak mengikutkan pelanggan yang isolirnya sejak hari sebelumnya', () => {
+    const old = [cust('c1', { isolir_since: '2026-12-03T08:00:00+07:00' }), cust('c4')];
+    expect(planAdminReminders({ admins: [admin('a1')], customers: old, transactions, now })[0].customers.map((c) => c.id)).toEqual(['c4']);
+  });
 
   it('membagi isolir belum bayar sesuai pelanggan admin; admin tanpa batasan dapat semua', () => {
     const plan = planAdminReminders({

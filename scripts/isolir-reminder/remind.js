@@ -1,10 +1,11 @@
 // Dijalankan GitHub Actions (.github/workflows/isolir-reminder.yml) tiap 3 jam pada jam kerja WIB:
 // kirim WA ke tiap admin yang pengingat otomatisnya aktif (Pengaturan > Pengingat Admin), berisi pelanggan
-// ISOLIR miliknya yang belum ada transaksi masuk bulan ini. Admin tanpa pelanggan seperti itu tidak dikirimi.
+// yang ISOLIR HARI INI (jatuh tempo hari ini / mulai isolir hari ini) dan belum ada transaksi masuk bulan ini.
+// Admin tanpa pelanggan seperti itu tidak dikirimi.
 // Env: VITE_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. Tanpa dependensi npm.
 import process from 'node:process';
-import { planAdminReminders, buildAdminIsolirMessage, adminWaPhone } from '../../src/utils/isolirReminder.js';
-import { sendWaMessage, isWaConfigured } from '../../api/_lib/nocWhatsappClient.js';
+import { planAdminReminders, buildAdminIsolirMessage, adminWaPhone, isolirSincePatches } from '../../src/utils/isolirReminder.js';
+import { sendWaMessage, isWaConfigured, nocBaseUrl } from '../../api/_lib/nocWhatsappClient.js';
 
 const { VITE_SUPABASE_URL: url, SUPABASE_SERVICE_ROLE_KEY: key } = process.env;
 if (!url || !key) {
@@ -48,6 +49,26 @@ const [admins, accessRows, customers, transactions] = await Promise.all([
   restAll('customers?select=*&order=id'),
   restAll(`transactions?select=*&date=gte.${encodeURIComponent(monthStart)}&order=date`),
 ]);
+
+// Status isolir terbaru langsung dari NOC (aplikasi Kasir bisa sedang tidak dibuka siapa pun), lalu catat
+// tanggal mulai isolir (customers.isolir_since). Dilewati bila migrasi supabase_isolir_reminder.sql belum jalan.
+if (customers.length && 'isolir_since' in customers[0]) {
+  let nocRows = null;
+  try {
+    const r = await fetch(`${nocBaseUrl(config.url)}/api/customers`, { headers: { Authorization: `Bearer ${config.apiKey}` } });
+    const body = await r.json().catch(() => null);
+    if (r.ok && Array.isArray(body?.data)) nocRows = body.data;
+    else console.warn(`Status NOC tidak terbaca (HTTP ${r.status}); pakai status isolir terakhir di Kasir.`);
+  } catch (err) {
+    console.warn('NOC tidak bisa dihubungi:', err.message);
+  }
+  const patches = isolirSincePatches(customers, nocRows, now);
+  for (const { id, patch } of patches) {
+    await rest(`customers?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+    Object.assign(customers.find((c) => c.id === id), patch);
+  }
+  console.log(`${patches.length} pelanggan diperbarui status/tanggal isolirnya.`);
+}
 
 const plan = planAdminReminders({ admins, accessRows, customers, transactions, now, onlyAuto: true, includedIds: settings?.isolir_reminder_customers ?? null })
   .filter((p) => p.customers.length > 0);

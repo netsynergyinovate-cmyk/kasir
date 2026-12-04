@@ -469,8 +469,11 @@ const Transaksi = ({ customers = [], transactions = [], packages = [], companyIn
             <fieldset className="min-[360px]:col-span-2">
               <legend className={labelClass}><Wallet size={13} /> Metode Pembayaran</legend>
               <div className="grid grid-cols-2 gap-2">
-                {[['Cash', 'Tunai', Banknote], ['Transfer Bank', 'Transfer', CreditCard]].map(([value, label, Icon]) => (
-                  <label key={value} className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-sm font-bold text-gray-600 cursor-pointer transition-all has-[:checked]:bg-blue-600 has-[:checked]:border-blue-600 has-[:checked]:text-white has-[:checked]:shadow-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-300">
+                {[
+                  ['Cash', 'Tunai', Banknote, 'has-[:checked]:bg-emerald-600 has-[:checked]:border-emerald-600 has-[:focus-visible]:ring-emerald-300'],
+                  ['Transfer Bank', 'Transfer', CreditCard, 'has-[:checked]:bg-blue-600 has-[:checked]:border-blue-600 has-[:focus-visible]:ring-blue-300'],
+                ].map(([value, label, Icon, active]) => (
+                  <label key={value} className={`flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-sm font-bold text-gray-600 cursor-pointer transition-all has-[:checked]:text-white has-[:checked]:shadow-sm has-[:focus-visible]:ring-2 ${active}`}>
                     <input type="radio" name="paymentMethod" value={value} defaultChecked={value === 'Cash'} className="sr-only" />
                     <Icon size={15} /> {label}
                   </label>
