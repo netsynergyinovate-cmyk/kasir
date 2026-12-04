@@ -578,7 +578,7 @@ const Pelanggan = ({
   );
 
   return (
-    <div className="p-3 sm:p-4 max-w-7xl mx-auto space-y-3 pb-36 web:max-w-6xl web:p-6 web:space-y-5 web:pb-6 web:h-full web:flex web:flex-col animate-in fade-in duration-200">
+    <div className="p-3 sm:p-4 max-w-7xl mx-auto space-y-3 pb-36 web:max-w-none web:p-6 web:space-y-5 web:pb-6 web:h-full web:flex web:flex-col animate-in fade-in duration-200">
       
       {/* 1. Header Toolbar: Title & Dropdown Actions */}
       <div className="flex items-center justify-between gap-2">

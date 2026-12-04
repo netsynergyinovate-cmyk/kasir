@@ -17,7 +17,8 @@ import AdminAccountsPanel from '../components/AdminAccountsPanel';
 import RunsnetSyncPanel from '../components/RunsnetSyncPanel';
 import InstansiInvoiceSettingsPanel from '../components/InstansiInvoiceSettingsPanel';
 import ToggleSwitch from '../components/ToggleSwitch';
-import NocConnectionCard, { SheetModal } from '../components/NocConnectionCard';
+import NocConnectionCard from '../components/NocConnectionCard';
+import SheetModal from '../components/SheetModal';
 import { resizeImageFile } from '../utils/imageResize';
 import { MAP_ICON_TYPES, MAP_ICON_COLORS, getDeterministicColor, getInitials } from '../utils/adminMapIcons';
 import { normalizeAdminAccess, hasPermission } from '../utils/permissions';
@@ -469,7 +470,7 @@ const Settings = ({
   const isConnected = btDevice && btDevice.gatt.connected;
 
   return (
-    <div className="pb-32 bg-gray-50 min-h-screen animate-in fade-in duration-300 web:max-w-6xl web:mx-auto web:p-6 web:pb-8 web:grid web:grid-cols-[220px_minmax(0,1fr)] web:gap-6 web:items-start">
+    <div className="pb-32 bg-gray-50 min-h-screen animate-in fade-in duration-300 web:p-6 web:pb-8 web:grid web:grid-cols-[220px_minmax(0,1fr)] web:gap-6 web:items-start">
       {/* New Gradient Header (web: judul sudah ada di header aplikasi) */}
       <div className="px-5 pt-6 pb-5 bg-gradient-to-br from-blue-600 to-blue-800 text-white rounded-b-[1.75rem] shadow-lg mb-4 web:hidden">
         <div className="flex items-center gap-3">
