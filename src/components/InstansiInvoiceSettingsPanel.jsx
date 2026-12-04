@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2, Save, CheckCircle2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { notifySaved } from '../utils/savedToast';
 
 // Kolom company_settings yang tercetak di invoice/faktur instansi A4 (lihat mapProfile di Instansi.jsx).
 const INVOICE_SETTING_FIELDS = [
@@ -49,6 +50,7 @@ const InstansiInvoiceSettingsPanel = () => {
       });
     }
     setMessage(error ? { ok: false, text: 'Gagal menyimpan: ' + error.message } : { ok: true, text: 'Tersimpan. Berlaku untuk invoice & faktur yang dicetak berikutnya.' });
+    if (!error) notifySaved('Pengaturan invoice berhasil tersimpan');
     setSaving(false);
   };
 

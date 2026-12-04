@@ -10,6 +10,7 @@ import {
 import { MAP_ICON_TYPES, MAP_ICON_COLORS, getInitials, getDeterministicColor } from '../utils/adminMapIcons';
 import ToggleSwitch from './ToggleSwitch';
 import { describeWorkRange } from '../utils/startOnWork';
+import { notifySaved } from '../utils/savedToast';
 
 const MODULE_ICONS = {
   pos: ShoppingCart, customers: Users, history: Receipt, rute: Route, whatsapp: MessageCircle,
@@ -189,6 +190,7 @@ const AdminAccessModal = ({ admin, onClose, onSaved }) => {
       }
 
       setSaved(true);
+      notifySaved('Akses admin berhasil tersimpan');
       onSaved?.();
       setTimeout(() => setSaved(false), 2500);
     } catch (err) {

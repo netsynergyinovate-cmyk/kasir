@@ -7,6 +7,7 @@ import { normalizeAdminAccess } from '../utils/permissions';
 import { calculateAdminCommissions, monthKey } from '../utils/commissions';
 import { MAP_ICON_TYPES, getDeterministicColor } from '../utils/adminMapIcons';
 import { formatRupiah } from '../utils/format';
+import { notifySaved } from '../utils/savedToast';
 
 const ACCOUNT_COLUMNS = 'id, full_name, email, role, device_id, device_label, allowed_paths, last_login_at, last_login_device, last_login_device_id, last_login_location, last_login_ip';
 
@@ -82,6 +83,7 @@ const AdminAccountsPanel = ({ transactions = [], companyInfo = {}, session }) =>
     setShowCreateModal(false);
     setFormName('');
     setFormEmail('');
+    notifySaved('Undangan admin berhasil tersimpan');
     await loadAdmins();
   };
 
@@ -106,6 +108,7 @@ const AdminAccountsPanel = ({ transactions = [], companyInfo = {}, session }) =>
     if (error) {
       alert('Gagal reset device: ' + error.message);
     } else {
+      notifySaved('Device berhasil direset');
       await loadAdmins();
     }
     setResettingId(null);
@@ -128,6 +131,7 @@ const AdminAccountsPanel = ({ transactions = [], companyInfo = {}, session }) =>
     if (error) {
       alert('Gagal mengunci device: ' + error.message);
     } else {
+      notifySaved('Akun berhasil dikunci ke device');
       await loadAdmins();
     }
     setLockingId(null);
@@ -140,7 +144,7 @@ const AdminAccountsPanel = ({ transactions = [], companyInfo = {}, session }) =>
     if (!name || name === acc.full_name) return;
     const { error } = await supabase.from('admin_profiles').update({ full_name: name }).eq('id', acc.id);
     if (error) alert('Gagal mengubah nama: ' + error.message);
-    else await loadAdmins();
+    else { notifySaved('Nama berhasil tersimpan'); await loadAdmins(); }
   };
 
   const handleDeleteAdmin = async (acc) => {

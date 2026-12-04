@@ -6,6 +6,7 @@ import SheetModal from './SheetModal';
 import { normalizeAdminAccess } from '../utils/permissions';
 import { planAdminReminders, buildAdminIsolirMessage, adminWaPhone, dueIsolirCustomers, isIsolir } from '../utils/isolirReminder';
 import { cleanPhoneNumber } from '../utils/whatsappTemplates';
+import { notifySaved } from '../utils/savedToast';
 
 const fetchLogs = () => supabase.from('whatsapp_logs').select('*').eq('kind', 'admin_reminder')
   .order('sent_at', { ascending: false }).limit(50);
@@ -79,7 +80,7 @@ export default function AdminIsolirReminderPanel({ customers = [], transactions 
     if (error) {
       setPicked(prev);
       alert('Gagal menyimpan pilihan pelanggan: ' + error.message + '. Jalankan supabase_isolir_reminder.sql di Supabase SQL Editor.');
-    }
+    } else notifySaved('Pilihan pelanggan tersimpan');
   };
   const toggleCustomer = (id) => {
     const key = String(id);
@@ -109,6 +110,7 @@ export default function AdminIsolirReminderPanel({ customers = [], transactions 
     setBusy(null);
     if (error) return alert('Gagal menyimpan: ' + error.message);
     setAdmins((prev) => prev.map((a) => (a.id === admin.id ? { ...a, allowed_paths } : a)));
+    notifySaved();
   };
 
   const send = async (entry) => {

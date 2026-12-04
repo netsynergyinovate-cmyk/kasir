@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase';
 import {
   generateInvoiceNumber, generateFakturNumber, nextSequence, billingPeriod, resolvePackagePrice,
 } from '../utils/instansiInvoice';
+import { notifySaved } from '../utils/savedToast';
 
 const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
@@ -73,6 +74,7 @@ const InstansiInvoiceForm = ({ kind, clients, internetPackages, existingInvoiceN
 
       const { data, error: insertError } = await supabase.from('instansi_invoices').insert(payload).select('*').single();
       if (!insertError) {
+        notifySaved('Invoice berhasil tersimpan');
         onCreated({ ...data, client });
         setSaving(false);
         return;

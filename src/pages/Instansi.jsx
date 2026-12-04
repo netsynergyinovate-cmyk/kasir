@@ -14,6 +14,7 @@ import {
   formatDateIndo, formatDateIndoShort, formatNumber, amountInWords, summarizeInvoices, filterInvoices, filterClients,
 } from '../utils/instansiInvoice';
 import { hasPermission } from '../utils/permissions';
+import { notifySaved } from '../utils/savedToast';
 
 const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
@@ -159,6 +160,7 @@ const Instansi = ({ session }) => {
     if (error) throw error;
     setShowClientForm(false);
     setEditingClient(null);
+    notifySaved(editingClient ? 'Klien berhasil tersimpan' : 'Klien berhasil ditambahkan');
     loadAll();
   };
 
@@ -166,14 +168,14 @@ const Instansi = ({ session }) => {
     if (!window.confirm(`Hapus klien "${client.institution_name}"? Invoice yang sudah terbit tidak ikut terhapus.`)) return;
     const { error } = await supabase.from('instansi_clients').delete().eq('id', client.id);
     if (error) alert('Gagal menghapus: ' + error.message);
-    else loadAll();
+    else { notifySaved('Berhasil dihapus'); loadAll(); }
   };
 
   const handleDeleteInvoice = async (invoice) => {
     if (!window.confirm(`Hapus ${invoice.invoice_number}?`)) return;
     const { error } = await supabase.from('instansi_invoices').delete().eq('id', invoice.id);
     if (error) alert('Gagal menghapus: ' + error.message);
-    else loadAll();
+    else { notifySaved('Berhasil dihapus'); loadAll(); }
   };
 
   const openPreview = (invoice) => {

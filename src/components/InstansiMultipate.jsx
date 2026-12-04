@@ -6,6 +6,7 @@ import InstansiMultiPreviewModal from './InstansiMultiPreviewModal';
 import {
   generateInvoiceNumber, nextSequence, billingPeriod, resolvePackagePrice, monthRange, amountInWords, formatDateIndo,
 } from '../utils/instansiInvoice';
+import { notifySaved } from '../utils/savedToast';
 
 const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
@@ -86,6 +87,7 @@ const InstansiMultipate = ({ clients, profile, internetPackages, existingInvoice
     }
     setSaved(results);
     setSaving(false);
+    if (results.length) notifySaved(`${results.length} invoice berhasil tersimpan`);
     onCreatedMany(results);
   };
 
