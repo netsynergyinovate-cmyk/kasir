@@ -41,7 +41,8 @@ export function saveEbillingLog(logData) {
       api_key_used: logData.api_key_used ? `${logData.api_key_used.substring(0, 4)}...${logData.api_key_used.substring(Math.max(0, logData.api_key_used.length - 4))}` : 'Token_Aktif',
       status: logData.status || 'SUCCESS', // 'SUCCESS' | 'FAILED'
       response_code: logData.response_code || 'HTTP 200 OK',
-      message: logData.message || 'Terkirim ke E-Billing'
+      message: logData.message || 'Terkirim ke E-Billing',
+      kind: logData.kind || 'payment'
     };
 
     // Simpan maksimal 100 log terbaru
@@ -51,6 +52,22 @@ export function saveEbillingLog(logData) {
   } catch (e) {
     console.error('Error saving ebilling log:', e);
   }
+}
+
+// Hasil sinkron pelanggan Kasir <-> NOC ikut dicatat di log yang sama. Hasil yang sama persis dengan
+// log teratas tidak ditulis ulang, supaya sinkron otomatis tiap 5 menit tidak membanjiri log.
+export function logNocSync(result, mode) {
+  const top = getEbillingLogs()[0];
+  const status = result?.success ? 'SUCCESS' : 'FAILED';
+  if (top?.kind === 'sync' && top.status === status && top.message === result?.message) return;
+  saveEbillingLog({
+    kind: 'sync',
+    trx_id: 'SINKRON-NOC',
+    customer_name: `Sinkron pelanggan NOC (${mode})`,
+    status,
+    response_code: result?.success ? 'BERHASIL' : 'GAGAL',
+    message: result?.message || '-',
+  });
 }
 
 /**

@@ -1464,6 +1464,21 @@ const Pelanggan = ({
                     <span className="font-mono font-bold text-gray-800">{selectedDetailCust.custid || selectedDetailCust.customer_id || selectedDetailCust.id || '-'}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-gray-200/60">
+                    <span className="text-gray-500">No. HP / WA:</span>
+                    {selectedDetailCust.phone ? (
+                      <a
+                        href={`https://wa.me/${String(selectedDetailCust.phone).replace(/\D/g, '').replace(/^0/, '62')}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono font-bold text-emerald-600 underline"
+                      >
+                        {selectedDetailCust.phone}
+                      </a>
+                    ) : (
+                      <span className="font-bold text-amber-600">Belum ada</span>
+                    )}
+                  </div>
+                  <div className="flex justify-between py-1 border-b border-gray-200/60">
                     <span className="text-gray-500">Paket:</span>
                     <span className="font-bold text-gray-900">{selectedDetailCust.package || '-'}</span>
                   </div>

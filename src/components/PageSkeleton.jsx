@@ -3,7 +3,7 @@ const Bar = ({ className = '' }) => <div className={`skeleton ${className}`} />;
 
 export default function PageSkeleton() {
   return (
-    <div className="p-4 space-y-3 animate-in fade-in duration-200" aria-busy="true" aria-label="Memuat">
+    <div className="w-full p-4 space-y-3 animate-in fade-in duration-200" aria-busy="true" aria-label="Memuat">
       <Bar className="h-10 w-full" />
       <div className="grid grid-cols-2 gap-2">
         <Bar className="h-20" />

@@ -4,10 +4,11 @@ import { Menu, Building2, Search, LogOut, Lock } from 'lucide-react';
 import { supabase, testConnection } from './lib/supabase';
 import { askWaPhone, isWaPhone } from './utils/askWaPhone';
 import { formatRupiah } from './utils/format';
-import { sendPaymentToBillingSystem } from './utils/billingApi';
+import { sendPaymentToBillingSystem, logNocSync } from './utils/billingApi';
 import { isPathAllowedForRole, hasPermission, ADMIN_DEFAULT_PATH } from './utils/permissions';
 import { readWork, isPaymentLocked, finishWorkPayment } from './utils/startOnWork';
 import PageSkeleton from './components/PageSkeleton';
+import AuthSplash from './components/AuthSplash';
 import { subscribePush } from './utils/pushSubscription';
 import { saveLastPath, getLastPath } from './utils/lastPage';
 import { loadVerifiedProfile, clearLoginRecorded, updateMyName } from './utils/authProfile';
@@ -160,7 +161,12 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
         body: JSON.stringify({ action: 'noc-sync' }),
-      }).catch(() => { /* dicoba lagi di putaran berikutnya */ });
+      })
+        .then(async (r) => {
+          const body = await r.json().catch(() => ({}));
+          logNocSync({ success: r.ok && body.success !== false, message: body.message || body.error || `HTTP ${r.status}` }, 'otomatis');
+        })
+        .catch(() => { /* jaringan putus: dicoba lagi di putaran berikutnya */ });
     };
     run();
     const timer = setInterval(run, 5 * 60 * 1000);
@@ -915,6 +921,7 @@ export default function App() {
 
   const handleSyncNoc = async () => {
     const result = await callNoc({ action: 'noc-sync' });
+    logNocSync(result, 'manual');
     showNotification('Sinkron NOC', result.message);
     return result;
   };
@@ -1037,9 +1044,7 @@ export default function App() {
 
   if (!authChecked || isLoading) {
     return (
-      <div className="min-h-screen bg-gray-50 max-w-md mx-auto">
-        <PageSkeleton />
-      </div>
+      <AuthSplash />
     );
   }
 
