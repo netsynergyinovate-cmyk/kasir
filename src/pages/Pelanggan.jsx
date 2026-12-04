@@ -397,7 +397,7 @@ const Pelanggan = ({
 
   // Tabel khusus tampilan web (PC): disembunyikan di mobile lewat `hidden web:block`; handler sama dengan kartu/daftar.
   const webTable = (
-    <div className="hidden web:block bg-white border border-gray-200 rounded-2xl shadow-xs overflow-auto max-h-[calc(100vh-20rem)]">
+    <div className="hidden web:block bg-white border border-gray-200 rounded-2xl shadow-xs overflow-auto web:flex-1 web:min-h-64">
       <table className="w-full text-left border-collapse text-sm">
         <thead className="sticky top-0 z-10 bg-gray-50 shadow-[0_1px_0_0_rgb(229,231,235)]">
           <tr className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">
@@ -578,7 +578,7 @@ const Pelanggan = ({
   );
 
   return (
-    <div className="p-3 sm:p-4 max-w-7xl mx-auto space-y-3 pb-36 web:max-w-6xl web:p-6 web:space-y-5 web:pb-8 animate-in fade-in duration-200">
+    <div className="p-3 sm:p-4 max-w-7xl mx-auto space-y-3 pb-36 web:max-w-6xl web:p-6 web:space-y-5 web:pb-6 web:h-full web:flex web:flex-col animate-in fade-in duration-200">
       
       {/* 1. Header Toolbar: Title & Dropdown Actions */}
       <div className="flex items-center justify-between gap-2">
@@ -657,10 +657,10 @@ const Pelanggan = ({
       </div>
 
       {/* 2. KPI Metrics Bar (2x3: 2 ke samping, 3 ke bawah di mobile agar nama lengkap nampak jelas) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 web:gap-4 web:[&>button]:p-4 web:[&>button]:rounded-2xl web:[&_.font-black]:text-2xl">
+      <div className="grid grid-cols-3 lg:grid-cols-6 gap-1.5 web:gap-3 web:[&>button]:p-3 web:[&_.font-black]:text-xl">
         <button
           onClick={() => setActiveTab('all')}
-          className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition-all ${
+          className={`p-2 rounded-xl border text-left flex items-center justify-between transition-all ${
             activeTab === 'all'
               ? 'bg-blue-600 text-white border-blue-600 shadow-xs ring-2 ring-blue-300/40'
               : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
@@ -676,7 +676,7 @@ const Pelanggan = ({
 
         <button
           onClick={() => setActiveTab('aktif')}
-          className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition-all ${
+          className={`p-2 rounded-xl border text-left flex items-center justify-between transition-all ${
             activeTab === 'aktif'
               ? 'bg-green-600 text-white border-green-600 shadow-xs ring-2 ring-green-300/40'
               : 'bg-white text-gray-700 border-gray-200 hover:bg-green-50/40'
@@ -692,7 +692,7 @@ const Pelanggan = ({
 
         <button
           onClick={() => setActiveTab('sudah_bayar')}
-          className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition-all ${
+          className={`p-2 rounded-xl border text-left flex items-center justify-between transition-all ${
             activeTab === 'sudah_bayar'
               ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs ring-2 ring-emerald-300/40'
               : 'bg-white text-gray-700 border-gray-200 hover:bg-emerald-50/40'
@@ -708,7 +708,7 @@ const Pelanggan = ({
 
         <button
           onClick={() => setActiveTab('belum_bayar')}
-          className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition-all ${
+          className={`p-2 rounded-xl border text-left flex items-center justify-between transition-all ${
             activeTab === 'belum_bayar'
               ? 'bg-amber-600 text-white border-amber-600 shadow-xs ring-2 ring-amber-300/40'
               : 'bg-white text-gray-700 border-gray-200 hover:bg-amber-50/40'
@@ -724,7 +724,7 @@ const Pelanggan = ({
 
         <button
           onClick={() => setActiveTab('ebilling')}
-          className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition-all ${
+          className={`p-2 rounded-xl border text-left flex items-center justify-between transition-all ${
             activeTab === 'ebilling'
               ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs ring-2 ring-indigo-300/40'
               : 'bg-white text-gray-700 border-gray-200 hover:bg-indigo-50/40'
@@ -740,7 +740,7 @@ const Pelanggan = ({
 
         <button
           onClick={() => setActiveTab('isolir')}
-          className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition-all ${
+          className={`p-2 rounded-xl border text-left flex items-center justify-between transition-all ${
             activeTab === 'isolir'
               ? 'bg-red-600 text-white border-red-600 shadow-xs ring-2 ring-red-300/40'
               : 'bg-white text-gray-700 border-gray-200 hover:bg-red-50/40'
@@ -967,7 +967,7 @@ const Pelanggan = ({
         </div>
       ) : viewMode === 'grid' ? (
         /* GRID VIEW: Pure 2-Column Grid (6 items per page with sleek pagination) */
-        <div className="space-y-3">
+        <div className="space-y-3 web:flex-1 web:min-h-64 web:flex web:flex-col">
           <div className="grid grid-cols-2 gap-2.5 sm:gap-3 web:hidden">
             {displayedCustomers.map((cust) => {
               const displayName = cust.name || cust.customer_name || cust.customerName || cust.nama || 'Pelanggan';

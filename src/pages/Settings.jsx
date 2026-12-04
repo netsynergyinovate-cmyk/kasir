@@ -4,7 +4,7 @@ import { useSearchParamSync } from '../hooks/useSearchParamSync';
 import {
   Building2, Trash2, 
   AlertTriangle, Printer, User, LogOut, Image, 
-  Key, Eye, EyeOff, Activity, CheckCircle2, XCircle, Send,
+  Activity, CheckCircle2, XCircle, Send,
   Zap, RefreshCw, Server, ShieldCheck, Crown, SlidersHorizontal, Users, MessageCircle,
   Webhook, ExternalLink, ZoomIn, X, ChevronDown, ChevronUp, 
   ImagePlus, Loader2, FileText
@@ -17,6 +17,7 @@ import AdminAccountsPanel from '../components/AdminAccountsPanel';
 import RunsnetSyncPanel from '../components/RunsnetSyncPanel';
 import InstansiInvoiceSettingsPanel from '../components/InstansiInvoiceSettingsPanel';
 import ToggleSwitch from '../components/ToggleSwitch';
+import NocConnectionCard, { SheetModal } from '../components/NocConnectionCard';
 import { resizeImageFile } from '../utils/imageResize';
 import { MAP_ICON_TYPES, MAP_ICON_COLORS, getDeterministicColor, getInitials } from '../utils/adminMapIcons';
 import { normalizeAdminAccess, hasPermission } from '../utils/permissions';
@@ -102,7 +103,6 @@ const Settings = ({
     whatsappEnabled: companyInfo?.whatsappEnabled ?? (typeof window !== 'undefined' ? localStorage.getItem('whatsapp_enabled') !== 'false' : true),
   }));
 
-  const [showApiKey, setShowApiKey] = useState(false);
   const [isTestingApi, setIsTestingApi] = useState(false);
   const [isSyncingCust, setIsSyncingCust] = useState(false);
   const [syncCustResult, setSyncCustResult] = useState(null);
@@ -111,7 +111,6 @@ const Settings = ({
   const [testApiResult, setTestApiResult] = useState(null);
   const [ebillingLogs, setEbillingLogs] = useState([]);
   const [livePingStatus, setLivePingStatus] = useState(null);
-  const [showWhatsappToken, setShowWhatsappToken] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(() => {
     return searchParams.get('tab') || localStorage.getItem('kasir_settings_tab') || 'umum';
@@ -119,6 +118,7 @@ const Settings = ({
 
   useSearchParamSync(setSearchParams, 'tab', activeTab, 'umum', 'kasir_settings_tab');
   const [whatsappTestNumber, setWhatsappTestNumber] = useState('');
+  const [showWaTest, setShowWaTest] = useState(false);
   const [isTestingWhatsapp, setIsTestingWhatsapp] = useState(false);
   const [whatsappTestResult, setWhatsappTestResult] = useState(null);
   const [whatsappLogs, setWhatsappLogs] = useState([]);
@@ -428,6 +428,14 @@ const Settings = ({
   const handleLocalChange = (e) => {
     const { name, value } = e.target;
     setLocalCompany({ ...localCompany, [name]: value });
+  };
+
+  // URL & API key NOC disimpan dari lembar "Koneksi NOC" (dipakai WhatsApp, E-Billing, sinkron pelanggan).
+  const saveNocConnection = (apiMonitoringUrl, apiMonitoringKey) => {
+    const updated = { ...localCompany, apiMonitoringUrl, apiMonitoringKey };
+    setLocalCompany(updated);
+    setCompanyInfo(updated);
+    localStorage.setItem('api_monitoring_key', apiMonitoringKey);
   };
 
   const handleBlur = () => {
@@ -909,82 +917,9 @@ const Settings = ({
               />
             </div>
 
-            <div>
-              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1 ml-1">URL Aplikasi Monitoring (NOC)</label>
-              <input
-                name="apiMonitoringUrl"
-                value={localCompany.apiMonitoringUrl || ''}
-                onChange={handleLocalChange}
-                onBlur={handleBlur}
-                type="url"
-                placeholder="https://noc.domain-anda.id"
-                className="w-full px-3.5 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none text-sm font-medium focus:border-blue-500 transition-colors"
-              />
-            </div>
+            <NocConnectionCard url={localCompany.apiMonitoringUrl} apiKey={localCompany.apiMonitoringKey} onSave={saveNocConnection} />
 
-            <div>
-              <div className="flex justify-between items-center mb-1 ml-1">
-                <label className="block text-[10px] font-bold text-gray-400 uppercase">API Key Aplikasi Monitoring (NOC)</label>
-                {localCompany.apiMonitoringKey && (
-                  <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md flex items-center gap-1">
-                    <ShieldCheck size={12} /> Terpasang & Aktif
-                  </span>
-                )}
-              </div>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                  <Key size={16} />
-                </div>
-                <input 
-                  name="apiMonitoringKey" 
-                  value={localCompany.apiMonitoringKey || ''} 
-                  onChange={(e) => {
-                    handleLocalChange(e);
-                    localStorage.setItem('api_monitoring_key', e.target.value);
-                  }} 
-                  onBlur={() => {
-                    handleBlur();
-                    if (localCompany.apiMonitoringKey) {
-                      localStorage.setItem('api_monitoring_key', localCompany.apiMonitoringKey);
-                    }
-                  }} 
-                  type={showApiKey ? 'text' : 'password'} 
-                  placeholder="Masukkan API Key Aplikasi Monitoring"
-                  className="w-full pl-9 pr-10 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none text-sm font-medium focus:border-blue-500 transition-colors"
-                />
-                <button 
-                  type="button" 
-                  onClick={() => setShowApiKey(!showApiKey)} 
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600"
-                >
-                  {showApiKey ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-            </div>
-
-            <div className="pt-2 grid grid-cols-3 gap-2 web:gap-3 [&>div]:col-span-3 [&>p]:col-span-3">
-              <button
-                type="button"
-                onClick={() => {
-                  if (localCompany.apiMonitoringKey) {
-                    localStorage.setItem('api_monitoring_key', localCompany.apiMonitoringKey);
-                  }
-                  if (localCompany.apiMonitoringEnabled !== undefined) {
-                    localStorage.setItem('api_monitoring_enabled', localCompany.apiMonitoringEnabled ? 'true' : 'false');
-                  }
-                  setCompanyInfo(localCompany);
-                  setTestApiResult({ 
-                    success: true, 
-                    message: 'API Key Berhasil Disimpan Permanen!',
-                    status: 'TERSIMPAN & AKTIF',
-                    responseBody: `Token (${localCompany.apiMonitoringKey ? localCompany.apiMonitoringKey.substring(0, 4) + '...' : ''}) siap digunakan.`
-                  });
-                }} 
-                className="w-full py-2.5 px-2 bg-emerald-600 text-white hover:bg-emerald-700 font-bold text-[11px] rounded-xl flex flex-col web:flex-row items-center justify-center gap-1 web:gap-2 transition-all active:scale-95 shadow-md shadow-emerald-100"
-              >
-                <Key size={16} /> Simpan
-              </button>
-
+            <div className="grid grid-cols-2 gap-2 web:gap-3 [&>div]:col-span-2 [&>p]:col-span-2">
               <button 
                 type="button"
                 onClick={handleTestApi} 
@@ -1180,64 +1115,35 @@ const Settings = ({
               />
             </div>
 
-            <div>
-              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1 ml-1">URL Aplikasi Monitoring (NOC)</label>
-              <input
-                name="apiMonitoringUrl"
-                value={localCompany.apiMonitoringUrl || ''}
-                onChange={handleLocalChange}
-                onBlur={handleBlur}
-                type="url"
-                placeholder="https://noc.domain-anda.id"
-                className="w-full px-3.5 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none text-sm font-medium focus:border-emerald-500 transition-colors"
-              />
-            </div>
+            <NocConnectionCard url={localCompany.apiMonitoringUrl} apiKey={localCompany.apiMonitoringKey} onSave={saveNocConnection} />
 
             <div>
-              <div className="flex justify-between items-center mb-1 ml-1">
-                <label className="block text-[10px] font-bold text-gray-400 uppercase">API Key Aplikasi Monitoring</label>
-                {localCompany.apiMonitoringKey && (
-                  <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md flex items-center gap-1">
-                    <ShieldCheck size={12} /> Terpasang
-                  </span>
-                )}
-              </div>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                  <Key size={16} />
-                </div>
-                <input
-                  name="apiMonitoringKey"
-                  value={localCompany.apiMonitoringKey || ''}
-                  onChange={handleLocalChange}
-                  onBlur={handleBlur}
-                  type={showWhatsappToken ? 'text' : 'password'}
-                  placeholder="noc_... (menu API Key di aplikasi Monitoring)"
-                  className="w-full pl-9 pr-10 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none text-sm font-medium focus:border-emerald-500 transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowWhatsappToken(!showWhatsappToken)}
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600"
-                >
-                  {showWhatsappToken ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-              <p className="text-[10px] text-gray-400 mt-1.5 ml-1">Buat key akses <strong>Baca + tulis</strong> dari akun ber-izin <code>billing:manage</code> di menu API Key aplikasi Monitoring. Key ini sama dengan di tab E-Billing. Tersimpan otomatis saat pindah kolom.</p>
-            </div>
-
-            <div className="pt-2 border-t border-gray-100">
-              <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5 ml-1">Nomor WhatsApp Tujuan Tes</label>
-              <input
-                value={whatsappTestNumber}
-                onChange={(e) => setWhatsappTestNumber(e.target.value)}
-                type="text"
-                placeholder="Contoh: 628123456789 (nomor Anda sendiri)"
-                className="w-full px-3.5 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none text-sm font-medium mb-2"
-              />
+              {showWaTest && (
+                <SheetModal title="Kirim Pesan Tes WhatsApp" onClose={() => setShowWaTest(false)}>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5 ml-1">Nomor WhatsApp Tujuan Tes</label>
+                    <input
+                      value={whatsappTestNumber}
+                      onChange={(e) => setWhatsappTestNumber(e.target.value)}
+                      type="tel"
+                      autoFocus
+                      placeholder="Contoh: 628123456789 (nomor Anda sendiri)"
+                      className="w-full px-3.5 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none text-sm font-medium focus:border-emerald-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!whatsappTestNumber.trim()}
+                    onClick={() => { setShowWaTest(false); handleTestWhatsapp(); }}
+                    className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-40"
+                  >
+                    <Send size={14} /> Kirim Pesan Tes
+                  </button>
+                </SheetModal>
+              )}
               <button
                 type="button"
-                onClick={handleTestWhatsapp}
+                onClick={() => setShowWaTest(true)}
                 disabled={isTestingWhatsapp}
                 className="w-full py-3 px-4 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 border border-emerald-100"
               >
