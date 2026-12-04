@@ -5,6 +5,7 @@ import {
   submitNewCustomer,
   fetchCustomerFormOptions,
   fetchProfilePrice,
+  updateRunsnetCustomer,
 } from '../_lib/runsnetClient.js';
 import { buildCustomerPayload, validateCustomerForm } from '../../src/utils/runsnetCustomerForm.js';
 
@@ -60,12 +61,25 @@ async function handleFindCustomer(req, res, session) {
   res.status(200).json({ success: true, matches });
 }
 
+// Edit Pelanggan di Kasir -> nama, no HP & titik ikut ditulis ke Runsnet (paket/harga tidak disentuh).
+async function handleUpdateCustomer(req, res, session) {
+  const { custid, name, phone, lat, lng } = req.body || {};
+  if (!custid) {
+    res.status(400).json({ error: 'custid wajib diisi.' });
+    return;
+  }
+  const result = await updateRunsnetCustomer(session, String(custid).trim(), { name, phone, lat, lng });
+  res.status(200).json({ success: true, ...result });
+}
+
 const ACTIONS = {
   'form-options': handleFormOptions,
   'profile-price': handleProfilePrice,
   'add-customer': handleAddCustomer,
   'find-customer': handleFindCustomer,
+  'update-customer': handleUpdateCustomer,
 };
+const ACTION_PERMISSION = { 'update-customer': 'customers.edit' }; // lainnya: customers.create
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -79,7 +93,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  const { error, adminClient } = await verifyPermission(req, 'customers.create');
+  const { error, adminClient } = await verifyPermission(req, ACTION_PERMISSION[req.body.action] || 'customers.create');
   if (error) {
     res.status(error.status).json({ error: error.message });
     return;
