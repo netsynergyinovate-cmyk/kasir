@@ -5,10 +5,11 @@ import {
   Search, PlusCircle, Wifi, Trash2, Pencil, MapPin, LayoutGrid, List,
   Calendar, RefreshCw, Key, Phone, Network, ShieldCheck, CheckCircle2,
   ExternalLink, Info, X, MessageSquare, CreditCard, Navigation,
-  AlertCircle, Filter, ChevronDown, User, Clock, Send, Download
+  AlertCircle, Filter, ChevronDown, User, Clock, Send, Download, UploadCloud
 } from 'lucide-react';
 import EditCustomerModal from '../components/EditCustomerModal';
 import RunsnetCustomerPicker from '../components/RunsnetCustomerPicker';
+import RunsnetPushModal from '../components/RunsnetPushModal';
 import { formatRupiah } from '../utils/format';
 import { TONE_BADGE_CLASSES, isPaidThisMonth } from '../utils/visits';
 import { formatDueReminderMessage } from '../utils/whatsappTemplates';
@@ -84,6 +85,7 @@ const Pelanggan = ({
   const [searchTerm, setSearchTerm] = useState(() => searchParams.get('q') || '');
   const [isSyncing, setIsSyncing] = useState(false);
   const [showRunsnetPicker, setShowRunsnetPicker] = useState(false);
+  const [showRunsnetPush, setShowRunsnetPush] = useState(false);
 
   // Tab & Filter States yang tersimpan presisten (URL param & LocalStorage)
   const [activeTab, setActiveTab] = useState(() => {
@@ -641,6 +643,19 @@ const Pelanggan = ({
                 </div>
               )}
             </div>
+          )}
+
+          {/* Push Kasir -> Runsnet: nama, no HP & titik semua pelanggan (RunsnetPushModal) */}
+          {can('customers.edit') && (
+            <button
+              type="button"
+              onClick={() => setShowRunsnetPush(true)}
+              className="bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+              title="Push nama, no HP & titik semua pelanggan ke Runsnet"
+            >
+              <UploadCloud size={14} />
+              <span>Push Runsnet</span>
+            </button>
           )}
 
           {/* Tambah Pelanggan Button */}
@@ -1713,6 +1728,10 @@ const Pelanggan = ({
           onClose={() => setEditingCustomer(null)}
           onSave={handleSaveEdit}
         />
+      )}
+
+      {showRunsnetPush && (
+        <RunsnetPushModal customers={customers} session={session} onClose={() => setShowRunsnetPush(false)} />
       )}
 
       {showRunsnetPicker && (

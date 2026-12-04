@@ -631,20 +631,26 @@ async function loadEditForm(cookie, editHref) {
 
 // Menulis nama, no HP & titik koordinat dari Kasir ke pelanggan Runsnet (form Edit asli, kolom lain dikirim
 // apa adanya seperti menekan Simpan tanpa mengubah). Tidak mengirim apa pun bila nilainya sudah sama.
-// Sesudah kirim, form dibuka lagi untuk memastikan nilainya benar-benar berubah.
+// Sesudah kirim, form dibuka lagi: SEMUA kolom harus persis seperti yang dikirim, kalau tidak -> error
+// (push massal berhenti di pelanggan itu, supaya kesalahan tidak menjalar ke pelanggan lain).
+const EDIT_LABELS = { pac_nama: 'nama', pac_kontak: 'no HP', pac_maps: 'titik' };
 export async function updateRunsnetCustomer({ cookie, menu }, custid, edit) {
   const row = (await findCustomersByName({ cookie, menu }, custid)).find((c) => c.custid === custid);
-  if (!row) return { status: 'not_found', message: `Pelanggan ${custid} tidak ditemukan di Runsnet.` };
+  if (!row) return { status: 'not_found', message: 'Tidak ada di Runsnet.' };
   if (!row.editHref) throw new Error('Tombol Edit pelanggan tidak ditemukan di daftar Runsnet.');
 
   const { url, fields, csrfToken } = await loadEditForm(cookie, row.editHref);
   if (fields.pac_code !== custid) throw new Error(`Form Runsnet milik ${fields.pac_code}, bukan ${custid}; dibatalkan.`);
   const { changed, fields: next } = applyKasirEdit(fields, edit);
-  if (!changed) return { status: 'unchanged', message: 'Data Runsnet sudah sama.' };
+  if (!changed) return { status: 'unchanged', message: 'Sudah sama.' };
+  const changes = Object.keys(EDIT_LABELS).filter((k) => (next[k] ?? '') !== (fields[k] ?? ''))
+    .map((k) => `${EDIT_LABELS[k]}: "${fields[k] || '-'}" → "${next[k]}"`);
 
   await postCustomerForm(url, cookie, next, csrfToken || menu.csrfToken, 'perubahan pelanggan');
   const after = (await loadEditForm(cookie, row.editHref)).fields;
-  const wrong = ['pac_nama', 'pac_kontak', 'pac_maps'].filter((k) => (after[k] ?? '') !== (next[k] ?? ''));
-  if (wrong.length) throw new Error(`Runsnet menerima form tapi ${wrong.join(', ')} belum berubah. Cek manual di Runsnet.`);
-  return { status: 'updated', message: 'Nama, no HP & titik di Runsnet diperbarui.' };
+  const wrong = [...new Set([...Object.keys(next), ...Object.keys(after)])].filter((k) => (after[k] ?? '') !== (next[k] ?? ''));
+  if (wrong.length) {
+    throw new Error(`Runsnet menyimpan, tapi isi ${wrong.join(', ')} berbeda dari yang dikirim. Cek pelanggan ${custid} di Runsnet.`);
+  }
+  return { status: 'updated', message: changes.join('; ') };
 }

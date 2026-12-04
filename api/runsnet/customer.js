@@ -61,15 +61,23 @@ async function handleFindCustomer(req, res, session) {
   res.status(200).json({ success: true, matches });
 }
 
-// Edit Pelanggan di Kasir -> nama, no HP & titik ikut ditulis ke Runsnet (paket/harga tidak disentuh).
-async function handleUpdateCustomer(req, res, session) {
-  const { custid, name, phone, lat, lng } = req.body || {};
-  if (!custid) {
-    res.status(400).json({ error: 'custid wajib diisi.' });
-    return;
+// Tombol "Push ke Runsnet" (halaman Pelanggan): nama, no HP & titik dari Kasir ditulis ke Runsnet, maks 5
+// pelanggan per panggilan (front-end mengulang sampai habis). Berhenti di error pertama (stopped=true).
+async function handleUpdateCustomers(req, res, session) {
+  const list = Array.isArray(req.body?.customers) ? req.body.customers.slice(0, 5) : [];
+  const results = [];
+  for (const c of list) {
+    const custid = String(c?.custid || '').trim();
+    if (!custid) continue;
+    try {
+      results.push({ custid, ...(await updateRunsnetCustomer(session, custid, c)) });
+    } catch (err) {
+      results.push({ custid, status: 'error', message: err.message });
+      res.status(200).json({ success: false, stopped: true, results });
+      return;
+    }
   }
-  const result = await updateRunsnetCustomer(session, String(custid).trim(), { name, phone, lat, lng });
-  res.status(200).json({ success: true, ...result });
+  res.status(200).json({ success: true, results });
 }
 
 const ACTIONS = {
@@ -77,9 +85,9 @@ const ACTIONS = {
   'profile-price': handleProfilePrice,
   'add-customer': handleAddCustomer,
   'find-customer': handleFindCustomer,
-  'update-customer': handleUpdateCustomer,
+  'update-customers': handleUpdateCustomers,
 };
-const ACTION_PERMISSION = { 'update-customer': 'customers.edit' }; // lainnya: customers.create
+const ACTION_PERMISSION = { 'update-customers': 'customers.edit' }; // lainnya: customers.create
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
