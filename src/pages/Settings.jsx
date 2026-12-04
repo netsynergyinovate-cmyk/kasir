@@ -24,6 +24,7 @@ import { resizeImageFile } from '../utils/imageResize';
 import { forceUpdate, BUILD_TIME } from '../utils/appUpdate';
 import { MAP_ICON_TYPES, MAP_ICON_COLORS, getDeterministicColor, getInitials } from '../utils/adminMapIcons';
 import { normalizeAdminAccess, hasPermission, visibleMenusForRole, PERMISSION_MODULES } from '../utils/permissions';
+import { notifySaved } from '../utils/savedToast';
 
 const parseLogDetail = (detail) => {
   if (!detail) return {};
@@ -93,6 +94,7 @@ const Settings = ({
 
       if (error) throw error;
       setMyIconSaved(true);
+      notifySaved('Icon peta berhasil tersimpan');
       setTimeout(() => setMyIconSaved(false), 2500);
     } catch (err) {
       alert('Gagal menyimpan icon peta: ' + err.message);
@@ -213,7 +215,7 @@ const Settings = ({
 
       window.dispatchEvent(new CustomEvent('kasir:proof-updated', { detail: { transactionId: trxId } }));
       await loadWhatsappLogs(true);
-      alert('Foto bukti asli dari WhatsApp pelanggan berhasil disimpan ke database!');
+      notifySaved('Foto bukti berhasil tersimpan');
     } catch (err) {
       alert('Gagal mengunggah foto bukti: ' + err.message);
     }

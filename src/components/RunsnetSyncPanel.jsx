@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase';
 import { describeSyncStatus } from '../utils/runsnetSync';
 import { formatRupiah } from '../utils/format';
 import ToggleSwitch from './ToggleSwitch';
+import { notifySaved } from '../utils/savedToast';
 
 const formatTime = (iso) =>
   new Date(iso).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -163,6 +164,7 @@ const RunsnetSyncPanel = ({ session }) => {
     if (!error) {
       if ('runsnet_sync_enabled' in patch) setEnabled(patch.runsnet_sync_enabled);
       if ('runsnet_dry_run' in patch) setDryRun(patch.runsnet_dry_run);
+      notifySaved('Pengaturan berhasil tersimpan');
     } else {
       alert('Gagal menyimpan pengaturan: ' + error.message);
     }

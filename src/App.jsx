@@ -35,6 +35,8 @@ const DashboardSuperadmin = lazy(() => import('./pages/DashboardSuperadmin'));
 const Rute = lazy(() => import('./pages/Rute'));
 const StartOnWork = lazy(() => import('./pages/StartOnWork'));
 import RunsnetSyncToast from './components/RunsnetSyncToast';
+import SavedToast from './components/SavedToast';
+import { notifySaved } from './utils/savedToast';
 import { customerVisitStatus } from './utils/visits';
 import { describeRouteError } from './utils/dbErrors';
 import { useShareLocation } from './hooks/useShareLocation';
@@ -297,6 +299,7 @@ export default function App() {
     const { error } = await updateMyName(supabase, fullName);
     if (!error) {
       setSession((prev) => (prev ? { ...prev, profile: { ...prev.profile, full_name: fullName } } : prev));
+      notifySaved('Nama berhasil tersimpan');
     }
     return error;
   };
@@ -806,6 +809,7 @@ export default function App() {
       if (error) console.warn('Insert customer note:', error.message);
       setCustomers([newCust, ...customers]);
       setShowAddCustomer(false);
+      if (!error) notifySaved('Pelanggan berhasil ditambahkan');
     } catch (e) {
       alert('Gagal menambah pelanggan: ' + e.message);
     }
@@ -823,6 +827,7 @@ export default function App() {
       return false;
     }
     setVisits(prev => [data, ...prev]);
+    notifySaved('Kunjungan berhasil tersimpan');
     return true;
   };
 
@@ -834,6 +839,7 @@ export default function App() {
       return false;
     }
     setCustomers(prev => prev.map(c => (c.id === id ? { ...c, ...patch } : c)));
+    notifySaved();
     return true;
   };
 
@@ -857,7 +863,8 @@ export default function App() {
         const patch = u.patch || { route_order: u.route_order };
         return supabase.from('customers').update(patch).eq('id', u.id);
       });
-      await Promise.all(promises);
+      const results = await Promise.all(promises);
+      if (results.every((r) => !r.error)) notifySaved('Urutan rute berhasil tersimpan');
       return true;
     } catch (err) {
       console.error('Batch route update error:', err);
@@ -912,6 +919,7 @@ export default function App() {
       // Update local state
       const dueDate = Number(updatedCustomer.dueDate ?? updatedCustomer.due_date) || null;
       setCustomers(prev => prev.map(c => c.id === updatedCustomer.id ? { ...c, ...updatedCustomer, due_date: dueDate, ...(nocEdited ? { noc_synced_at: null } : {}) } : c));
+      notifySaved('Data pelanggan berhasil tersimpan');
     } catch (e) {
       console.error('Error updating customer:', e);
       alert('Gagal memperbarui data pelanggan!');
@@ -982,6 +990,7 @@ export default function App() {
       }
       const { error } = await supabase.from('company_settings').upsert(payload);
       if (error) throw error;
+      notifySaved('Pengaturan berhasil tersimpan');
     } catch (e) {
       console.warn('Supabase settings upsert note:', e);
       alert('Pengaturan (termasuk logo) belum tersimpan ke database: ' + (e.message || e));
@@ -997,6 +1006,7 @@ export default function App() {
 
       if (error) throw error;
       if (data) setPackages([...packages, ...data]);
+      notifySaved('Paket berhasil ditambahkan');
     } catch (e) {
       alert(e.code === '23505' ? 'Paket dengan nama itu sudah ada.' : 'Gagal menambah paket: ' + e.message);
     }
@@ -1011,6 +1021,7 @@ export default function App() {
 
       if (error) throw error;
       setPackages(packages.filter(p => p.id !== id));
+      notifySaved('Paket berhasil dihapus');
     } catch (e) {
       alert('Gagal menghapus paket: ' + e.message);
     }
@@ -1029,6 +1040,7 @@ export default function App() {
       localStorage.setItem('kasir_local_transactions', JSON.stringify(localTrx.filter(t => t.id !== id)));
       
       setTransactions(transactions.filter(t => t.id !== id));
+      if (!error) notifySaved('Transaksi berhasil dihapus');
     } catch (e) {
       alert('Gagal menghapus transaksi: ' + e.message);
     }
@@ -1047,6 +1059,7 @@ export default function App() {
 
       if (error) throw error;
       setCustomers(customers.filter(c => c.id !== id));
+      notifySaved('Pelanggan berhasil dihapus');
     } catch (e) {
       alert('Gagal menghapus pelanggan: ' + e.message);
     }
@@ -1303,6 +1316,7 @@ export default function App() {
       </div>
 
       <RunsnetSyncToast result={runsnetResult} onDone={() => setRunsnetResult(null)} />
+      <SavedToast />
 
       <AddCustomerModal
         show={showAddCustomer}

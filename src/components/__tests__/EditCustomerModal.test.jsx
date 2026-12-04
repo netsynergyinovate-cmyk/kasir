@@ -20,10 +20,16 @@ describe('EditCustomerModal', () => {
       root.render(<EditCustomerModal customer={customer} packages={[{ id: 1, name: 'HOME 15', price: 150000 }]} onClose={() => {}} onSave={onSave} />);
     });
     await act(async () => { container.querySelector('[data-testid="pick"]').click(); });
+    // Nomor tempelan "+62 822-1493-0622" dirapikan jadi angka saja.
+    const phone = container.querySelector('input[name="phone"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(phone, '+62 822-1493-0622');
+      phone.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     await act(async () => { container.querySelector('form').requestSubmit(); });
 
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.calls[0][0]).toMatchObject({ id: 'c1', custid: '1706', lat: -0.95, lng: 100.36, status: 'aktif', price: 150000 });
+    expect(onSave.mock.calls[0][0]).toMatchObject({ id: 'c1', custid: '1706', lat: -0.95, lng: 100.36, status: 'aktif', price: 150000, phone: '6282214930622' });
     act(() => root.unmount());
     container.remove();
   });

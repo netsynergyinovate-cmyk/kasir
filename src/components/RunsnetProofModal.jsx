@@ -5,6 +5,7 @@ import { resizeImageFile } from '../utils/imageResize';
 import { describeRunsnetStatus, isRunsnetMismatch, runsnetCodeOf } from '../utils/runsnetStatus';
 import { formatRupiah } from '../utils/format';
 import { hasPermission } from '../utils/permissions';
+import { notifySaved } from '../utils/savedToast';
 
 const formatTime = (iso) =>
   new Date(iso).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -90,6 +91,7 @@ const RunsnetProofModal = ({ transaction, runsnetStatus, session, onClose, onRec
 
       setDraft(null);
       setMessage({ ok: true, text: 'Bukti transfer asli tersimpan permanen di database.' });
+      notifySaved('Bukti transfer berhasil tersimpan');
       onProofChanged(transaction.id, true);
     } catch (err) {
       setMessage({ ok: false, text: 'Gagal menyimpan bukti: ' + err.message });

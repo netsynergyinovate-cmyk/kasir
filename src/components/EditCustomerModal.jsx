@@ -93,7 +93,7 @@ const EditCustomerModal = ({ customer, packages = [], onClose, onSave }) => {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={labelClass}><Phone size={12}/> No. WhatsApp / HP</label>
-              <input name="phone" value={formData.phone} onChange={handleChange} type="tel" inputMode="tel" placeholder="081234567890" className={inputClass} />
+              <input name="phone" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value.replace(/\D/g, '') })} type="tel" inputMode="numeric" placeholder="081234567890" className={inputClass} />
             </div>
             <div>
               <label className={labelClass}>Status</label>
