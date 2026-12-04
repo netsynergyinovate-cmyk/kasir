@@ -1057,9 +1057,9 @@ export default function App() {
   }
 
   return (
-    <div className={`min-h-screen font-sans ${receiptToView || instansiReceiptToView ? 'print-container' : ''} ${isWebView ? 'web-view' : ''}`}>
+    <div className={`min-h-screen font-sans ${receiptToView || instansiReceiptToView ? 'print-container' : ''} ${isWebView ? 'web-view lg:h-screen lg:overflow-hidden lg:flex lg:flex-col' : ''}`}>
       
-      <div className={`flex-1 relative flex flex-col print:hidden ${isWebView ? 'lg:pl-[280px]' : ''}`}>
+      <div className={`flex-1 relative flex flex-col print:hidden ${isWebView ? 'lg:pl-[280px] lg:min-h-0' : ''}`}>
         
         <div className="sticky top-0 z-10 shrink-0">
         {previewAsAdmin && (
@@ -1138,7 +1138,7 @@ export default function App() {
           onToggleView={toggleMobileView}
         />
 
-        <main className={`flex-1 overflow-y-auto relative ${isWebView ? 'lg:w-full lg:max-w-6xl lg:mx-auto' : ''}`}>
+        <main className={`flex-1 overflow-y-auto relative ${isWebView ? 'lg:w-full lg:max-w-6xl lg:mx-auto lg:min-h-0' : ''}`}>
           <Suspense fallback={<PageSkeleton />}>
           <Routes>
             <Route path="/" element={

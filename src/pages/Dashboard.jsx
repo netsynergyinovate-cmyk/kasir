@@ -647,16 +647,16 @@ const Dashboard = ({ hideHeader = false, embedded = false, visits = [], onAddVis
           </div>
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-2">
           {paginatedTrx.length > 0 ? (
             paginatedTrx.map((trx) => (
               <div 
                 key={trx.id} 
                 onClick={() => trx.type === 'instansi' ? setInstansiReceiptToView(trx) : setReceiptToView(trx)} 
-                className="bg-white p-4 rounded-xl border border-gray-100 shadow-sm flex items-center justify-between cursor-pointer hover:border-blue-200 transition-all active:scale-[0.99]"
+                className="bg-white px-3.5 py-2.5 rounded-xl border border-gray-100 shadow-sm flex items-center justify-between cursor-pointer hover:border-blue-200 transition-all active:scale-[0.99]"
               >
                 <div className="flex items-center gap-3">
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${trx.type === 'instansi' ? 'bg-gray-50 text-gray-500' : 'bg-blue-50 text-blue-600'}`}>
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${trx.type === 'instansi' ? 'bg-gray-50 text-gray-500' : 'bg-blue-50 text-blue-600'}`}>
                     {trx.type === 'instansi' ? <Building2 size={18}/> : <FileText size={18} />}
                   </div>
                   <div>

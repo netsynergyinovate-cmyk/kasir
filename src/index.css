@@ -44,6 +44,11 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Ukuran dasar 14px (bawaan 16px) supaya elemen (berbasis rem) tidak terasa terlalu besar di HP. */
+html {
+  font-size: 14px;
+}
+
 #root {
   width: 100%;
   max-width: 448px; /* max-w-md */
@@ -61,6 +66,10 @@ body {
   #root:has(> .web-view) {
     max-width: none;
     box-shadow: none;
+  }
+  /* Tampilan web lebih ringkas: ukuran dasar 13px, semua ukuran berbasis rem ikut mengecil. */
+  html:has(.web-view) {
+    font-size: 13px;
   }
 }
 
@@ -125,6 +134,8 @@ body {
 
 @theme {
   --font-sans: "Plus Jakarta Sans", "system-ui", "sans-serif";
+  /* Skala jarak dirampingkan (bawaan 0.25rem): padding, gap, tinggi tombol/filter/input ikut ~20% lebih kecil. */
+  --spacing: 0.2rem;
 }
 
 /* ========================================================

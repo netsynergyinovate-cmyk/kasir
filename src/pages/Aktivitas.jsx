@@ -53,7 +53,7 @@ const Aktivitas = ({ transactions = [], session }) => {
     .sort((a, b) => b.total - a.total);
 
   return (
-    <div className="p-4 space-y-4 pb-32 animate-in fade-in duration-200 web:pb-8 web:space-y-5">
+    <div className="p-4 space-y-4 pb-32 animate-in fade-in duration-200 web:pb-6 web:space-y-5 web:h-full web:flex web:flex-col">
       <div className="flex justify-between items-center mb-1 web:hidden">
         <h2 className="text-xl font-bold text-gray-800">Aktivitas & Log System</h2>
       </div>
@@ -75,7 +75,7 @@ const Aktivitas = ({ transactions = [], session }) => {
       </div>
 
       {activeTab === 'ebilling' ? (
-        <div className="space-y-3">
+        <div className="space-y-3 web:flex-1 web:min-h-64 web:flex web:flex-col">
           <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-4 rounded-2xl text-white shadow-md">
             <div className="flex items-center justify-between">
               <div>
@@ -91,7 +91,7 @@ const Aktivitas = ({ transactions = [], session }) => {
 
           {/* Web: tabel log e-billing */}
           {ebillingLogs.length > 0 && (
-            <div className="hidden web:block max-h-[calc(100vh-20rem)] overflow-auto rounded-2xl border border-gray-200 bg-white shadow-sm">
+            <div className="hidden web:block web:flex-1 web:min-h-64 overflow-auto rounded-2xl border border-gray-200 bg-white shadow-sm">
               <table className="w-full text-left text-[13px]">
                 <thead>
                   <tr>
@@ -163,7 +163,7 @@ const Aktivitas = ({ transactions = [], session }) => {
           </div>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-4 web:flex-1 web:min-h-64 web:flex web:flex-col">
           <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 space-y-3 web:flex web:flex-wrap web:items-center web:gap-3 web:space-y-0">
             <div className="grid grid-cols-3 gap-2 web:w-[460px]">
               <div className="relative">
@@ -231,7 +231,7 @@ const Aktivitas = ({ transactions = [], session }) => {
 
           {/* Web: tabel aktivitas kasir */}
           {filteredTransactions.length > 0 && (
-            <div className="hidden web:block max-h-[calc(100vh-20rem)] overflow-auto rounded-2xl border border-gray-200 bg-white shadow-sm">
+            <div className="hidden web:block web:flex-1 web:min-h-64 overflow-auto rounded-2xl border border-gray-200 bg-white shadow-sm">
               <table className="w-full text-left text-[13px]">
                 <thead>
                   <tr>

@@ -378,7 +378,7 @@ const History = ({
   });
 
   return (
-    <div className="p-4 space-y-4 pb-32 animate-in fade-in duration-200 web:pb-8 web:space-y-5">
+    <div className="p-4 space-y-4 pb-32 animate-in fade-in duration-200 web:pb-6 web:space-y-5 web:h-full web:flex web:flex-col">
       {/* Header Halaman */}
       <div className="flex justify-between items-center">
         <div>
@@ -392,34 +392,34 @@ const History = ({
       </div>
 
       {/* Rangkuman Finansial & Status Transaksi */}
-      <div className="bg-gradient-to-br from-blue-600 to-indigo-700 rounded-3xl p-5 text-white shadow-xl shadow-blue-200 space-y-4 web:hidden">
+      <div className="bg-gradient-to-br from-blue-600 to-indigo-700 rounded-2xl p-3.5 text-white shadow-md shadow-blue-200 space-y-2.5 web:hidden">
         <div>
           <p className="text-[10px] font-black uppercase tracking-widest text-blue-100">Total Pendapatan Terfilter</p>
-          <h2 className="text-2xl sm:text-3xl font-black mt-0.5">{formatRupiah(totalIncome)}</h2>
+          <h2 className="text-xl font-black mt-0.5">{formatRupiah(totalIncome)}</h2>
           <p className="text-xs text-blue-100 font-medium mt-0.5">
             {selectedDay !== 'all' ? `${selectedDay} ` : ''}{months[selectedMonth]} {selectedYear} • {dateFilteredTransactions.length} transaksi
           </p>
         </div>
 
         {/* Baris Ringkasan Cepat */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-white/20 text-center">
-          <div className="bg-white/10 rounded-2xl p-2.5 backdrop-blur-xs">
-            <p className="text-[10px] font-bold text-blue-100 uppercase tracking-wider">Lunas</p>
-            <p className="text-base font-black mt-0.5">{lunasCount}</p>
+        <div className="grid grid-cols-4 gap-1.5 pt-2.5 border-t border-white/20 text-center">
+          <div className="bg-white/10 rounded-xl p-1.5 backdrop-blur-xs">
+            <p className="text-[9px] font-bold text-blue-100 uppercase tracking-tight">Lunas</p>
+            <p className="text-sm font-black mt-0.5">{lunasCount}</p>
           </div>
-          <div className={`rounded-2xl p-2.5 backdrop-blur-xs ${waCount > 0 ? 'bg-emerald-500/80 text-white font-black' : 'bg-white/10 text-white'}`}>
-            <p className="text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1">
+          <div className={`rounded-xl p-1.5 backdrop-blur-xs ${waCount > 0 ? 'bg-emerald-500/80 text-white font-black' : 'bg-white/10 text-white'}`}>
+            <p className="text-[9px] font-bold uppercase tracking-tight flex items-center justify-center gap-1">
               <MessageCircle size={11} className="shrink-0" /> WA Auto
             </p>
-            <p className="text-base font-black mt-0.5">{waCount}</p>
+            <p className="text-sm font-black mt-0.5">{waCount}</p>
           </div>
-          <div className="bg-white/10 rounded-2xl p-2.5 backdrop-blur-xs">
-            <p className="text-[10px] font-bold text-blue-100 uppercase tracking-wider">Kasbon</p>
-            <p className="text-base font-black mt-0.5">{kasbonCount}</p>
+          <div className="bg-white/10 rounded-xl p-1.5 backdrop-blur-xs">
+            <p className="text-[9px] font-bold text-blue-100 uppercase tracking-tight">Kasbon</p>
+            <p className="text-sm font-black mt-0.5">{kasbonCount}</p>
           </div>
-          <div className={`rounded-2xl p-2.5 backdrop-blur-xs ${mismatchCount > 0 ? 'bg-amber-400 text-amber-950 font-black' : 'bg-white/10 text-white'}`}>
-            <p className="text-[10px] font-bold uppercase tracking-wider opacity-90">Beda Runsnet</p>
-            <p className="text-base font-black mt-0.5">{mismatchCount}</p>
+          <div className={`rounded-xl p-1.5 backdrop-blur-xs ${mismatchCount > 0 ? 'bg-amber-400 text-amber-950 font-black' : 'bg-white/10 text-white'}`}>
+            <p className="text-[9px] font-bold uppercase tracking-tight opacity-90">Beda Runsnet</p>
+            <p className="text-sm font-black mt-0.5">{mismatchCount}</p>
           </div>
         </div>
       </div>
@@ -613,7 +613,7 @@ const History = ({
 
       {/* Web: tabel transaksi */}
       {displayedTransactions.length > 0 && (
-        <div className="hidden web:block max-h-[calc(100vh-16rem)] overflow-auto rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <div className="hidden web:block web:flex-1 web:min-h-64 overflow-auto rounded-2xl border border-gray-200 bg-white shadow-sm">
           <table className="w-full text-left text-[13px]">
             <thead>
               <tr>
@@ -782,7 +782,7 @@ const History = ({
       )}
 
       {/* Daftar Kartu Transaksi */}
-      <div className={`space-y-3${displayedTransactions.length > 0 ? ' web:hidden' : ''}`}>
+      <div className={`space-y-2${displayedTransactions.length > 0 ? ' web:hidden' : ''}`}>
         {displayedTransactions.length > 0 ? (
           displayedTransactions.map((trx) => {
             const code = trx.type !== 'instansi' ? runsnetCodeOf(trx) : null;
@@ -802,12 +802,12 @@ const History = ({
             return (
               <div
                 key={trx.id}
-                className={`bg-white rounded-3xl border shadow-sm hover:shadow-md transition-all p-4 space-y-3 relative overflow-hidden card-interactive ${
+                className={`bg-white rounded-2xl border shadow-sm hover:shadow-md transition-all p-3 space-y-2 relative overflow-hidden card-interactive ${
                   isWaTrx ? 'border-emerald-200 ring-1 ring-emerald-100' : 'border-gray-100'
                 }`}
               >
                 {/* Baris Atas: Nomor Invoice, Badge Status, Kasir, & Aksi Hapus */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-100">
                   <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                     {code ? (
                       <span className="font-mono text-[11px] font-black text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-2xs" title="Nomor Invoice Resmi Runsnet">
