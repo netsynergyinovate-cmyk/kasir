@@ -1,7 +1,7 @@
 import process from 'node:process';
 import { verifyStaff, verifySuperadmin, verifyPermission } from '../_lib/verifySuperadmin.js';
 import { getServiceClient } from '../_lib/supabaseAdmin.js';
-import { sendWaMessage, loadWaConfig, isWaConfigured, fetchWaInbox, fetchWaInboxMedia } from '../_lib/nocWhatsappClient.js';
+import { sendWaMessage, loadWaConfig, isWaConfigured, fetchWaInbox } from '../_lib/nocWhatsappClient.js';
 import { syncPayment } from '../_lib/paymentSync.js';
 import { handleNocAction } from '../_lib/nocSync.js';
 import { handleNocVerifiedPayment } from '../_lib/nocPaymentTrigger.js';
@@ -44,7 +44,7 @@ export function nocReceipt(trx = {}, customer = {}, { kind = 'cashier', companyI
   };
 }
 
-const TEST_MESSAGE = 'Tes koneksi WhatsApp (via aplikasi Monitoring) dari KAsir berhasil ✅';
+const TEST_MESSAGE = 'Tes koneksi WhatsApp (via aplikasi Monitoring) dari KAsir berhasil âœ…';
 
 /**
  * Ekstraksi mendalam URL media/foto dari segala macam format webhook (Fonnte, Baileys, Meta, WPPConnect)
@@ -407,7 +407,7 @@ async function handleInbound(body, res) {
       phone_number: effectivePhone || senderPhone || 'NO_PHONE',
       message: text 
         ? (isImage ? `[Foto Bukti Masuk] ${text}` : text) 
-        : (isImage ? '[Foto Bukti Pembayaran 📸]' : '[Pesan Masuk Tanpa Teks]'),
+        : (isImage ? '[Foto Bukti Pembayaran ðŸ“¸]' : '[Pesan Masuk Tanpa Teks]'),
       kind: isImage ? 'inbound_proof' : 'inbound',
       status: isFromMe ? 'ignored_from_me' : (senderPhone ? 'received' : 'ignored_no_phone'),
       sender_name: displayName,
@@ -703,7 +703,7 @@ export default async function handler(req, res) {
   }
 
   // =========================================================================
-  // 2. SIMULASI PESAN MASUK (tombol uji di Pengaturan, superadmin) — jalur sama dengan poll-inbox.
+  // 2. SIMULASI PESAN MASUK (tombol uji di Pengaturan, superadmin) â€” jalur sama dengan poll-inbox.
   // =========================================================================
   if (action === 'simulate-inbound') {
     const staff = await verifySuperadmin(req);
@@ -719,7 +719,7 @@ export default async function handler(req, res) {
   // 3. OUTBOUND ACTIONS (Dipicu dari aplikasi KAsir)
   // =========================================================================
 
-  // A0. Action: 'poll-inbox' — tarik pesan masuk dari NOC (Hermes) lalu proses seperti webhook.
+  // A0. Action: 'poll-inbox' â€” tarik pesan masuk dari NOC (Hermes) lalu proses seperti webhook.
   // Dipicu berkala oleh aplikasi KAsir yang sedang terbuka. Kursor di company_settings di-klaim per pesan
   // (compare-and-set) supaya dua browser yang memicu bersamaan tidak memproses pesan yang sama dua kali.
   if (action === 'poll-inbox') {
@@ -770,23 +770,10 @@ export default async function handler(req, res) {
     for (const m of page.data) {
       if (!(await claim(cursor, m.id))) break; // sudah diambil proses lain
       cursor = m.id;
-      const out = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(b) { this.body = b; return this; } };
-      try {
-        const mediaUrl = m.hasMedia ? await fetchWaInboxMedia(waConfig, m.id, m.mediaMime).catch(() => null) : null;
-        const isImageMedia = String(m.mediaMime || '').startsWith('image/');
-        await handleInbound({
-          phone: m.phone,
-          push_name: m.name || '',
-          message: m.text || '',
-          message_id: `noc-inbox-${m.id}`,
-          media_url: mediaUrl,
-          type: m.hasMedia ? (isImageMedia ? 'image' : 'document') : 'text',
-        }, out, { chatReplies: false });
-      } catch (err) {
-        out.statusCode = 500;
-        out.body = { error: err.message };
-      }
-      results.push({ id: m.id, status: out.body?.status || out.body?.message || out.body?.error || out.statusCode });
+      // Bukti transfer WhatsApp kini diverifikasi oleh NOC Billing (Gemini Vision) lalu dipicu
+      // langsung ke Kasir lewat action 'noc-verified-payment'. poll-inbox tidak boleh lagi
+      // menjalankan auto-payment lama agar tidak membuat transaksi dobel atau mengirim bukti bayar 2x.
+      results.push({ id: m.id, status: 'delegated_to_noc_billing' });
     }
 
     res.status(200).json({ ok: true, processed: results.length, cursor, results });

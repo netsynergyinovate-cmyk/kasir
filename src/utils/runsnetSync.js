@@ -104,7 +104,9 @@ export function pickInvoiceNumber({ localId, invoice }) {
 // cari lewat PPPoE ID / ID pelanggan / nama.
 export function pickPaymentTarget(transaction) {
   const number = String(transaction.invoice_number || transaction.invoiceNumber || '').trim();
-  const isRunsnetCode = number && number !== transaction.id && !/^INV-\d+$/.test(number);
+  // Kode lokal Kasir memakai awalan "INV-" (mis. INV-1796..., INV-17060001561-runsnet.id-122026),
+  // sedangkan kode invoice asli RunsNet memakai format seperti "INVRT202612001258" (tanpa tanda hubung).
+  const isRunsnetCode = number && number !== transaction.id && !/^INV-/i.test(number);
   return { code: isRunsnetCode ? number : null, query: buildSearchQuery(transaction) };
 }
 
