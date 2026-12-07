@@ -4,6 +4,7 @@ import { getServiceClient } from '../_lib/supabaseAdmin.js';
 import { sendWaMessage, loadWaConfig, isWaConfigured, fetchWaInbox, fetchWaInboxMedia } from '../_lib/nocWhatsappClient.js';
 import { syncPayment } from '../_lib/paymentSync.js';
 import { handleNocAction } from '../_lib/nocSync.js';
+import { handleNocVerifiedPayment } from '../_lib/nocPaymentTrigger.js';
 import {
   cleanPhoneNumber,
   formatPaymentInvoiceMessage,
@@ -693,6 +694,11 @@ export default async function handler(req, res) {
 
   if (action === 'noc-sync' || action === 'noc-import') {
     await handleNocAction(req, res, action, body);
+    return;
+  }
+
+  if (action === 'noc-verified-payment') {
+    await handleNocVerifiedPayment(req, res, body);
     return;
   }
 
