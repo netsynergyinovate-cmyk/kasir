@@ -5,6 +5,7 @@ import { sendWaMessage, loadWaConfig, isWaConfigured, fetchWaInbox } from '../_l
 import { syncPayment } from '../_lib/paymentSync.js';
 import { handleNocAction } from '../_lib/nocSync.js';
 import { handleNocVerifiedPayment } from '../_lib/nocPaymentTrigger.js';
+import { handleMuseAction } from '../_lib/museApi.js';
 import {
   cleanPhoneNumber,
   formatPaymentInvoiceMessage,
@@ -692,6 +693,10 @@ export default async function handler(req, res) {
 
   const action = body.action || req.query?.action;
 
+  // API penuh Kasir untuk Muse (invoice instansi, cek tagihan, kirim WA ber-ACC).
+  // Menumpang fungsi ini karena batas jumlah Vercel Function; auth x-muse-secret di museApi.
+  if (req.headers['x-muse-secret']) { await handleMuseAction(req, res, body); return; }
+
   if (action === 'noc-sync' || action === 'noc-import') {
     await handleNocAction(req, res, action, body);
     return;
@@ -1025,3 +1030,4 @@ export default async function handler(req, res) {
 
   res.status(400).json({ error: `Aksi tidak dikenali: ${action}` });
 }
+
