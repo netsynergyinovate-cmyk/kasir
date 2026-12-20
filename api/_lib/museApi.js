@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { getServiceClient } from './supabaseAdmin.js';
 import { loadWaConfig, isWaConfigured, sendWaMessage, nocBaseUrl } from './nocWhatsappClient.js';
 import { planAdminReminders, buildAdminIsolirMessage, adminWaPhone, isolirSincePatches } from '../../src/utils/isolirReminder.js';
+import { syncPayment } from './paymentSync.js';
 
 // API penuh Kasir untuk Muse: perintah pengguna ke Muse diteruskan ke sini.
 // Auth: header x-muse-secret / Authorization Bearer. Nilai secret tidak ada di repo;
@@ -245,6 +246,29 @@ export async function handleMuseAction(req, res, parsedBody) {
       return res.status(sent.ok ? 200 : 502).json({ ok: sent.ok, found: true, admin: target.admin.full_name, count: target.customers.length, names, alreadySent: false, sent: sent.ok, status: sent.status });
     }
 
+
+    // Retry assignment RunsNet untuk transaksi Kasir yang sudah LUNAS tetapi sync-nya gagal
+    // (mis. fetch failed). Transaksi existing dipakai ulang, tidak membuat payment baru;
+    // syncPayment idempoten: yang sudah success dilewati, yang sudah PAID tidak dibayar ulang.
+    if (action === 'retry-runsnet-sync') {
+      let ids = Array.isArray(body.transactionIds) ? body.transactionIds.map(String).filter(Boolean) : [];
+      if (!ids.length) {
+        const since = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+        const { data: failed, error } = await db.from('runsnet_sync_log')
+          .select('transaction_id,created_at').eq('stage', 'payment').eq('status', 'failed')
+          .gte('created_at', since).order('created_at', { ascending: false }).limit(20);
+        if (error) throw error;
+        ids = [...new Set((failed || []).map((r) => r.transaction_id).filter(Boolean))];
+      }
+      const results = [];
+      for (const transactionId of ids.slice(0, 20)) {
+        const { data: tx } = await db.from('transactions').select('*').eq('id', transactionId).maybeSingle();
+        if (!tx) { results.push({ transactionId, status: 'not_found' }); continue; }
+        const r = await syncPayment(db, tx);
+        results.push({ transactionId, customerName: tx.customer_name || null, ...r });
+      }
+      return res.json({ ok: true, count: results.length, results });
+    }
 
     // Diagnosa jalur WA Kasir -> NOC + kirim ulang bukti lunas payment terakhir yang belum terkirim.
     if (action === 'wa-diagnostics' || action === 'resend-payment-receipt') {
