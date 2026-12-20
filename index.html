@@ -13,6 +13,6 @@
   <body class="bg-gray-100">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
-    <script data-muse-running-title>(function(){if(window.__museRunningTitle)return;window.__museRunningTitle=1;var base='',txt='',i=0,last='';function setBase(t){t=(t||'').trim();if(!t||t===base)return;base=t;txt=' ✦ '+base+' ';while(txt.length<28)txt+=txt;i=0;}setTimeout(function(){setBase(document.title||location.hostname);setInterval(function(){var cur=document.title;if(cur!==last)setBase(cur);if(!txt)return;var s=txt.slice(i)+txt.slice(0,i);i=(i+1)%txt.length;last=s;document.title=s;},400);},600);})();</script>
+    <script data-muse-running-title>(function(){if(window.__museRunningTitle===2)return;window.__museRunningTitle=2;var base='',txt='',i=0,seen={};function clean(t){return (t||'').replace(/[\u2726\u2605\u2606\u002A]/g,' ').replace(/\s+/g,' ').trim();}function setBase(t){t=clean(t);if(!t||t===base)return;base=t;txt=base+'   ';while(txt.length<30)txt+=' ';i=0;seen={};seen[base]=1;}setTimeout(function(){setBase(document.title||location.hostname);setInterval(function(){var cur=clean(document.title);if(cur&&!seen[cur])setBase(cur);if(!txt)return;var s=txt.slice(i)+txt.slice(0,i);i=(i+1)%txt.length;seen[clean(s)]=1;document.title=s;},400);},600);})();</script>
   </body>
 </html>
