@@ -1,8 +1,9 @@
 import { formatRupiah } from './format.js';
 import { cleanPhoneNumber } from './whatsappTemplates.js';
 
-// Pengingat WA ke admin untuk menagih pelanggan yang ISOLIR HARI INI dan belum ada transaksi masuk bulan ini.
-// Modul murni: dipakai tombol manual di Pengaturan > Pengingat Admin dan skrip GitHub Actions tiap 3 jam
+// Pengingat WA ke admin untuk menagih SELURUH pelanggan isolir yang belum ada transaksi masuk bulan ini.
+// Modul murni: dipakai tombol manual di Pengaturan > Pengingat Admin dan skrip GitHub Actions
+// sekali sehari pukul 07.00 WIB tanggal 20-25
 // (scripts/isolir-reminder/remind.js). Nomor WA & on/off otomatis per admin ada di admin_profiles.allowed_paths
 // (wa_phone, isolir_reminder).
 
@@ -71,10 +72,10 @@ export const adminWaPhone = (admin) => cleanPhoneNumber(admin?.allowed_paths?.wa
 
 // Admin penerima (bukan superadmin, punya nomor WA; all = semua admin, untuk daftar di Pengaturan) + pelanggan isolir belum bayar miliknya.
 // accessRows: admin_customer_access {admin_id, customer_id}; admin tanpa baris = melihat semua pelanggan.
-// Pelanggan isolir hari ini yang belum ada transaksi bulan ini (sebelum pilihan superadmin).
+// Seluruh pelanggan isolir yang belum ada transaksi bulan ini (sebelum pilihan superadmin).
 export const dueIsolirCustomers = (customers, transactions, now = new Date()) => {
   const keys = paidKeys(transactions, now);
-  return customers.filter((c) => isIsolir(c) && isIsolirToday(c, now) && !hasPaid(c, keys));
+  return customers.filter((c) => isIsolir(c) && !hasPaid(c, keys));
 };
 
 // includedIds: company_settings.isolir_reminder_customers, pelanggan yang DIPILIH superadmin untuk diingatkan
@@ -109,7 +110,7 @@ export function buildAdminIsolirMessage({ adminName, customers, companyName, sen
     `Halo *${adminName || 'Admin'}* 👋`,
     `*PENGINGAT TAGIHAN ISOLIR*${companyName ? ` — ${companyName}` : ''}`,
     '',
-    `Ada *${customers.length} pelanggan ISOLIR* hari ini di wilayah Anda yang belum ada pembayaran bulan ini. `
+    `Ada *${customers.length} pelanggan ISOLIR* di wilayah Anda yang belum ada pembayaran bulan ini. `
       + '*Wajib didatangi dan ditagih* karena layanannya sudah terisolir.',
   ];
   shown.forEach((c, i) => {

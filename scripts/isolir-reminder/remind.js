@@ -1,6 +1,6 @@
-// Dijalankan GitHub Actions (.github/workflows/isolir-reminder.yml) tiap 3 jam pada jam kerja WIB:
-// kirim WA ke tiap admin yang pengingat otomatisnya aktif (Pengaturan > Pengingat Admin), berisi pelanggan
-// yang ISOLIR HARI INI (jatuh tempo hari ini / mulai isolir hari ini) dan belum ada transaksi masuk bulan ini.
+// Dijalankan GitHub Actions (.github/workflows/isolir-reminder.yml) sekali sehari pukul 07.00 WIB,
+// hanya tanggal 20-25: kirim WA ke tiap admin yang pengingat otomatisnya aktif (Pengaturan > Pengingat
+// Admin), berisi SELURUH pelanggan isolir di wilayahnya yang belum ada transaksi masuk bulan ini.
 // Admin tanpa pelanggan seperti itu tidak dikirimi.
 // Env: VITE_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. Tanpa dependensi npm.
 import process from 'node:process';
@@ -42,6 +42,13 @@ if (settings?.whatsapp_enabled === false || !isWaConfigured(config)) {
 }
 
 const now = new Date();
+// Pengaman: di luar tanggal 20-25 WIB tidak ada pengingat terkirim, termasuk workflow_dispatch manual.
+const wibDay = Number(now.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }).split('-')[2]);
+const wibHour = Number(now.toLocaleString('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', hour12: false }));
+if (wibDay < 20 || wibDay > 25 || wibHour !== 7) {
+  console.log(`Sekarang tanggal ${wibDay} pukul ${wibHour}.00 WIB; pengingat hanya tanggal 20-25 pukul 07.00 WIB. Tidak ada yang dikirim.`);
+  process.exit(0);
+}
 const monthStart = new Date(now.getFullYear(), now.getMonth() - 1, 25).toISOString(); // longgar; disaring per bulan di modul
 const [admins, accessRows, customers, transactions] = await Promise.all([
   rest('admin_profiles?select=id,full_name,role,allowed_paths'),
@@ -96,7 +103,7 @@ for (const { admin, customers: list } of plan) {
     kind: 'admin_reminder',
     status: result.ok ? 'success' : 'failed',
     response_detail: JSON.stringify(result.body ?? null).slice(0, 500),
-    sender_name: 'Otomatis (3 jam)',
+    sender_name: 'Otomatis (tgl 20-25)',
   });
   await new Promise((resolve) => setTimeout(resolve, 500)); // jeda antar-pesan agar tidak dianggap spam
 }
