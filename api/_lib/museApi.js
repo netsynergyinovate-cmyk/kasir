@@ -197,7 +197,7 @@ export async function handleMuseAction(req, res, parsedBody) {
       const plan = planAdminReminders({
         admins: adminsRes.data || [], accessRows: accessRes.data || [], customers,
         transactions: txRes.data || [], now, onlyAuto: false,
-        includedIds: settings?.isolir_reminder_customers ?? null,
+        includedIds: null, // seluruh isolir sesuai perintah pengguna 20 Des 2026
       }).filter((p) => (p.admin.full_name || '').toLowerCase().includes(String(adminName).toLowerCase()));
       const target = plan[0];
       if (!target) return res.json({ ok: true, found: false, logsToday: (logsToday || []).length });
@@ -205,9 +205,8 @@ export async function handleMuseAction(req, res, parsedBody) {
       const alreadySent = (logsToday || []).some((l) => l.status === 'success'
         && String(l.phone_number || '').replace(/[^0-9]/g, '').endsWith(phone.slice(-9)));
       const names = target.customers.map((c) => c.name);
-      const debug = { customersTotal: customers.length, isolirTotal: customers.filter((c)=>(c.noc_isolir)||String(c.status||'').toLowerCase()!=='aktif').length, includedIds: settings?.isolir_reminder_customers ?? null, accessRows: (accessRes.data||[]).length, admins: (adminsRes.data||[]).map(a=>a.full_name), tx: (txRes.data||[]).length, isolirList: customers.filter((c)=>(c.noc_isolir)||String(c.status||'').toLowerCase()!=='aktif').map(c=>({id:c.id,custid:c.custid,name:c.name,status:c.status,noc:c.noc_isolir})) };
       if (alreadySent || dryRun || acc !== true || !target.customers.length) {
-        return res.json({ ok: true, found: true, admin: target.admin.full_name, count: target.customers.length, names, alreadySent, sent: false, logsToday: (logsToday || []).length, debug });
+        return res.json({ ok: true, found: true, admin: target.admin.full_name, count: target.customers.length, names, alreadySent, sent: false, logsToday: (logsToday || []).length});
       }
       if (!isWaConfigured(config)) return res.status(503).json({ ok: false, error: 'WhatsApp Monitoring belum dikonfigurasi di Kasir' });
       const message = buildAdminIsolirMessage({ adminName: target.admin.full_name, customers: target.customers, companyName: settings?.name, senderName: settings?.admin_name || 'Superadmin' });
