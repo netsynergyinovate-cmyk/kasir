@@ -205,8 +205,9 @@ export async function handleMuseAction(req, res, parsedBody) {
       const alreadySent = (logsToday || []).some((l) => l.status === 'success'
         && String(l.phone_number || '').replace(/[^0-9]/g, '').endsWith(phone.slice(-9)));
       const names = target.customers.map((c) => c.name);
+      const debug = { customersTotal: customers.length, isolirTotal: customers.filter((c)=>(c.noc_isolir)||String(c.status||'').toLowerCase()!=='aktif').length, includedIds: settings?.isolir_reminder_customers ?? null, accessRows: (accessRes.data||[]).length, admins: (adminsRes.data||[]).map(a=>a.full_name), tx: (txRes.data||[]).length };
       if (alreadySent || dryRun || acc !== true || !target.customers.length) {
-        return res.json({ ok: true, found: true, admin: target.admin.full_name, count: target.customers.length, names, alreadySent, sent: false, logsToday: (logsToday || []).length });
+        return res.json({ ok: true, found: true, admin: target.admin.full_name, count: target.customers.length, names, alreadySent, sent: false, logsToday: (logsToday || []).length, debug });
       }
       if (!isWaConfigured(config)) return res.status(503).json({ ok: false, error: 'WhatsApp Monitoring belum dikonfigurasi di Kasir' });
       const message = buildAdminIsolirMessage({ adminName: target.admin.full_name, customers: target.customers, companyName: settings?.name, senderName: settings?.admin_name || 'Superadmin' });
