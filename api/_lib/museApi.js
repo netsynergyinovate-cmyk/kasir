@@ -220,6 +220,42 @@ export async function handleMuseAction(req, res, parsedBody) {
       return res.status(sent.ok ? 200 : 502).json({ ok: sent.ok, found: true, admin: target.admin.full_name, count: target.customers.length, names, alreadySent: false, sent: sent.ok, status: sent.status });
     }
 
+
+    // Diagnosa jalur WA Kasir -> NOC + kirim ulang bukti lunas payment terakhir yang belum terkirim.
+    if (action === 'wa-diagnostics' || action === 'resend-payment-receipt') {
+      const config = await loadWaConfig(db);
+      const [txRes, logRes, syncRes] = await Promise.all([
+        db.from('transactions').select('id,date,customer_name,package_name,price,amount_paid,status,payment_method,cashier_name,invoice_number,type').order('date',{ascending:false}).limit(5),
+        db.from('whatsapp_logs').select('created_at,phone_number,kind,status,response_detail,sender_name').order('created_at',{ascending:false}).limit(10),
+        db.from('runsnet_sync_log').select('transaction_id,stage,status,customer_name,runsnet_ref,message,created_at').order('created_at',{ascending:false}).limit(5),
+      ]);
+      const diag = { ok:true, wa:{ configured:isWaConfigured(config), enabled:config.enabled, nocOrigin:nocBaseUrl(config.url), keyPresent:Boolean(config.apiKey) },
+        latestTransactions:txRes.data||[], whatsappLogs:(logRes.data||[]).map(l=>({...l,phone_number:String(l.phone_number||'').replace(/.(?=.{4})/g,'*')})),
+        runsnetSync:syncRes.data||[] };
+      if (action === 'wa-diagnostics') return res.json(diag);
+      if (body.acc !== true) return res.status(403).json({ok:false,error:'acc:true wajib'});
+      const tx = (txRes.data||[]).find(t=>!body.transactionId || t.id===body.transactionId) || (txRes.data||[])[0];
+      if (!tx) return res.status(404).json({ok:false,error:'transaksi tidak ditemukan'});
+      const { data: custs } = await db.from('customers').select('*').ilike('name', tx.customer_name).limit(2);
+      const customer = custs?.length===1 ? custs[0] : null;
+      const phone = String(customer?.phone||'').replace(/[^0-9]/g,'');
+      if (!phone) return res.status(422).json({ok:false,error:'nomor pelanggan tidak ada/ambigu',transaction:tx});
+      const already = (logRes.data||[]).some(l=>l.kind==='invoice'&&l.status==='success'&&String(l.phone_number||'').endsWith(phone.slice(-9)));
+      // Cek log lebih dalam khusus invoice ini
+      const { data: invLogs } = await db.from('whatsapp_logs').select('created_at,status,phone_number,message').eq('kind','invoice').order('created_at',{ascending:false}).limit(50);
+      const dup = (invLogs||[]).some(l=>l.status==='success'&&String(l.phone_number||'').endsWith(phone.slice(-9))&&(String(l.message||'').includes(tx.invoice_number||'\0')||String(l.message||'').includes(tx.customer_name||'\0')));
+      if (dup && !body.force) return res.json({ok:true,alreadySent:true,transaction:tx});
+      if (!isWaConfigured(config)) return res.status(503).json({ok:false,error:'WA NOC belum dikonfigurasi',diag});
+      const receipt={kind:'cashier',code:String(tx.invoice_number||tx.id).slice(0,40),custName:tx.customer_name,
+        ...(customer?.custid?{custId:String(customer.custid).split('@')[0].slice(0,40)}:{}),
+        ...(tx.package_name?{packageName:tx.package_name}:{}),amount:Math.round(Number(tx.price)||0),
+        paidAt:new Date(tx.date).toISOString(),...(tx.payment_method?{method:tx.payment_method}:{}),
+        ...(tx.cashier_name?{cashier:tx.cashier_name}:{})};
+      const sent=await sendWaMessage(config,{number:phone,receipt});
+      await db.from('whatsapp_logs').insert({phone_number:phone,message:`Bukti pembayaran ${tx.customer_name} ${tx.invoice_number||tx.id}`,kind:'invoice',status:sent.ok?'success':'failed',response_detail:JSON.stringify(sent.body??null).slice(0,500),sender_name:'Muse (kirim ulang)'});
+      return res.status(sent.ok?200:502).json({ok:sent.ok,status:sent.status,body:sent.body,transaction:tx,phoneTail:phone.slice(-4)});
+    }
+
     return res.status(422).json({ ok: false, error: `action tidak dikenal: ${action}` });
   } catch (err) {
     return res.status(500).json({ ok: false, error: err.message });

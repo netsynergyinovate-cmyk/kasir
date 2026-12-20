@@ -735,7 +735,7 @@ export default function App() {
       sendPaymentToBillingSystem(newTrx, companyInfo);
 
       // Automasi pengiriman Invoice WhatsApp ke Pelanggan via aplikasi Monitoring (NOC)
-      if (!skipWa && companyInfo.whatsappEnabled && companyInfo.apiMonitoringKey && can('whatsapp.invoice')) {
+      if (!skipWa && companyInfo.whatsappEnabled && can('whatsapp.invoice')) { // key WA dibaca server dari company_settings; key localStorage kosong tidak boleh membatalkan kirim bukti lunas
         const targetCust = customers.find(c => 
           (custId && (c.id === custId || c.custid === custId)) || 
           (c.name && newTrx.customerName && c.name.trim().toLowerCase() === newTrx.customerName.trim().toLowerCase())
