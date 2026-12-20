@@ -707,6 +707,34 @@ export default async function handler(req, res) {
     return;
   }
 
+  // Retry assignment RunsNet transaksi Kasir existing yang sync-nya gagal (fetch failed).
+  // Dipanggil loop gateway Muse tiap 10 menit dengan kunci API NOC yang sama dengan
+  // konfigurasi WA Kasir. Idempoten: syncPayment melewati yang sudah success/PAID.
+  if (action === 'retry-runsnet-sync') {
+    const adminClient = getServiceClient();
+    const waConfig = await loadWaConfig(adminClient);
+    const candidate = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    if (!waConfig.apiKey || candidate !== waConfig.apiKey) {
+      res.status(401).json({ ok: false, error: 'unauthorized' });
+      return;
+    }
+    const since = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+    const { data: failed, error } = await adminClient.from('runsnet_sync_log')
+      .select('transaction_id,created_at').eq('stage', 'payment').eq('status', 'failed')
+      .gte('created_at', since).order('created_at', { ascending: false }).limit(20);
+    if (error) { res.status(500).json({ ok: false, error: error.message }); return; }
+    const ids = [...new Set((failed || []).map((r) => r.transaction_id).filter(Boolean))];
+    const results = [];
+    for (const transactionId of ids) {
+      const { data: tx } = await adminClient.from('transactions').select('*').eq('id', transactionId).maybeSingle();
+      if (!tx) { results.push({ transactionId, status: 'not_found' }); continue; }
+      const r = await syncPayment(adminClient, tx);
+      results.push({ transactionId, customerName: tx.customer_name || null, ...r });
+    }
+    res.status(200).json({ ok: true, count: results.length, results });
+    return;
+  }
+
   // =========================================================================
   // 2. SIMULASI PESAN MASUK (tombol uji di Pengaturan, superadmin) â€” jalur sama dengan poll-inbox.
   // =========================================================================
