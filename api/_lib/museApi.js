@@ -1,7 +1,8 @@
 import process from 'node:process';
 import crypto from 'node:crypto';
 import { getServiceClient } from './supabaseAdmin.js';
-import { loadWaConfig, isWaConfigured, sendWaMessage } from './nocWhatsappClient.js';
+import { loadWaConfig, isWaConfigured, sendWaMessage, nocBaseUrl } from './nocWhatsappClient.js';
+import { planAdminReminders, buildAdminIsolirMessage, adminWaPhone, isolirSincePatches } from '../../src/utils/isolirReminder.js';
 
 // API penuh Kasir untuk Muse: perintah pengguna ke Muse diteruskan ke sini.
 // Auth: header x-muse-secret / Authorization Bearer. Nilai secret tidak ada di repo;
@@ -159,6 +160,64 @@ export async function handleMuseAction(req, res, parsedBody) {
       if (!isWaConfigured(config)) return res.status(503).json({ ok: false, error: 'WhatsApp Monitoring belum dikonfigurasi di Kasir' });
       const sent = await sendWaMessage(config, { number: phone, message });
       return res.status(sent.ok ? 200 : 502).json({ ok: sent.ok, status: sent.status, body: sent.body });
+    }
+
+
+    // Cek log pengingat isolir hari ini (WIB) + kirim sekali ke admin bernama bila belum terkirim.
+    // Dipakai saat slot 07.00 terlewat; acc:true wajib dari ACC pengguna.
+    if (action === 'isolir-reminder-once') {
+      const { adminName = 'Wahyu', acc, dryRun } = body;
+      const now = new Date();
+      const wibToday = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+      const dayStartUtc = new Date(`${wibToday}T00:00:00+07:00`).toISOString();
+      const { data: logsToday } = await db.from('whatsapp_logs').select('*')
+        .eq('kind', 'admin_reminder').gte('created_at', dayStartUtc).order('created_at', { ascending: false });
+      const [settingsRes, adminsRes, accessRes, customersRes, txRes] = await Promise.all([
+        db.from('company_settings').select('*').eq('id', 1).maybeSingle(),
+        db.from('admin_profiles').select('id,full_name,role,allowed_paths'),
+        db.from('admin_customer_access').select('admin_id,customer_id'),
+        db.from('customers').select('*').order('id'),
+        db.from('transactions').select('*').gte('date', new Date(now.getFullYear(), now.getMonth() - 1, 25).toISOString()).order('date'),
+      ]);
+      const settings = settingsRes.data;
+      let customers = customersRes.data || [];
+      const config = await loadWaConfig(db);
+      if (customers.length && 'isolir_since' in customers[0] && isWaConfigured(config)) {
+        let nocRows = null;
+        try {
+          const r = await fetch(`${nocBaseUrl(config.url)}/api/customers`, { headers: { Authorization: `Bearer ${config.apiKey}` } });
+          const b = await r.json().catch(() => null);
+          if (r.ok && Array.isArray(b?.data)) nocRows = b.data;
+        } catch { /* pakai status Kasir */ }
+        for (const { id, patch } of isolirSincePatches(customers, nocRows, now)) {
+          if (!dryRun) await db.from('customers').update(patch).eq('id', id);
+          Object.assign(customers.find((c) => c.id === id), patch);
+        }
+      }
+      const plan = planAdminReminders({
+        admins: adminsRes.data || [], accessRows: accessRes.data || [], customers,
+        transactions: txRes.data || [], now, onlyAuto: false,
+        includedIds: settings?.isolir_reminder_customers ?? null,
+      }).filter((p) => (p.admin.full_name || '').toLowerCase().includes(String(adminName).toLowerCase()));
+      const target = plan[0];
+      if (!target) return res.json({ ok: true, found: false, logsToday: (logsToday || []).length });
+      const phone = adminWaPhone(target.admin);
+      const alreadySent = (logsToday || []).some((l) => l.status === 'success'
+        && String(l.phone_number || '').replace(/[^0-9]/g, '').endsWith(phone.slice(-9)));
+      const names = target.customers.map((c) => c.name);
+      if (alreadySent || dryRun || acc !== true || !target.customers.length) {
+        return res.json({ ok: true, found: true, admin: target.admin.full_name, count: target.customers.length, names, alreadySent, sent: false, logsToday: (logsToday || []).length });
+      }
+      if (!isWaConfigured(config)) return res.status(503).json({ ok: false, error: 'WhatsApp Monitoring belum dikonfigurasi di Kasir' });
+      const message = buildAdminIsolirMessage({ adminName: target.admin.full_name, customers: target.customers, companyName: settings?.name, senderName: settings?.admin_name || 'Superadmin' });
+      const sent = await sendWaMessage(config, { number: phone, message });
+      await db.from('whatsapp_logs').insert({
+        phone_number: phone, message, kind: 'admin_reminder',
+        status: sent.ok ? 'success' : 'failed',
+        response_detail: JSON.stringify(sent.body ?? null).slice(0, 500),
+        sender_name: 'Otomatis (tgl 20-25)',
+      });
+      return res.status(sent.ok ? 200 : 502).json({ ok: sent.ok, found: true, admin: target.admin.full_name, count: target.customers.length, names, alreadySent: false, sent: sent.ok, status: sent.status });
     }
 
     return res.status(422).json({ ok: false, error: `action tidak dikenal: ${action}` });
