@@ -77,7 +77,7 @@ if (customers.length && 'isolir_since' in customers[0]) {
   console.log(`${patches.length} pelanggan diperbarui status/tanggal isolirnya.`);
 }
 
-const plan = planAdminReminders({ admins, accessRows, customers, transactions, now, onlyAuto: true, includedIds: settings?.isolir_reminder_customers ?? null })
+const plan = planAdminReminders({ admins, accessRows, customers, transactions, now, onlyAuto: true, includedIds: null /* seluruh isolir sesuai perintah pengguna 20 Des 2026 */ })
   .filter((p) => p.customers.length > 0);
 console.log(`${plan.length} admin akan diingatkan.`);
 
