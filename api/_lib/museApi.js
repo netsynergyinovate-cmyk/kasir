@@ -151,6 +151,31 @@ export async function handleMuseAction(req, res, parsedBody) {
       return res.json({ ok: true, invoice: data });
     }
 
+    // Baca/ubah nomor WhatsApp pelanggan reguler Kasir (customers.phone).
+    // Perintah pengguna 20 Des 2026: nomor pelanggan diinput ke semua database.
+    if (action === 'customer-phone') {
+      const { name, custid, phone } = body;
+      if (!name && !custid) return res.status(422).json({ ok: false, error: 'name atau custid wajib' });
+      let q = db.from('customers').select('id,name,custid,phone');
+      q = custid ? q.eq('custid', custid) : q.ilike('name', name);
+      const { data: rows, error } = await q.limit(2);
+      if (error) throw error;
+      if (!rows?.length) return res.status(404).json({ ok: false, error: 'pelanggan Kasir tidak ditemukan' });
+      if (rows.length > 1) return res.status(409).json({ ok: false, error: 'pelanggan Kasir ambigu', candidates: rows.map((r) => r.name) });
+      const cust = rows[0];
+      if (!phone) {
+        const cur = String(cust.phone || '').replace(/[^0-9]/g, '');
+        return res.json({ ok: true, name: cust.name, custid: cust.custid, phoneTail: cur ? cur.slice(-4) : null });
+      }
+      let digits = String(phone).replace(/[^0-9]/g, '');
+      if (digits.startsWith('0')) digits = `62${digits.slice(1)}`;
+      if (!/^62[0-9]{8,13}$/.test(digits)) return res.status(422).json({ ok: false, error: 'nomor tidak valid' });
+      const { data: updated, error: upErr } = await db.from('customers')
+        .update({ phone: digits }).eq('id', cust.id).select('id,name,custid,phone').single();
+      if (upErr) throw upErr;
+      return res.json({ ok: true, name: updated.name, custid: updated.custid, phoneTail: digits.slice(-4) });
+    }
+
     // Kirim WA hanya dengan acc:true eksplisit dari perintah pengguna yang sudah ACC isi+penerima.
     if (action === 'send-wa') {
       const { phone, message, acc } = body;
