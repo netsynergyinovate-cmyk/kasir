@@ -319,6 +319,18 @@ export async function handleMuseAction(req, res, parsedBody) {
       return res.json({ ok: true, count: results.length, results });
     }
 
+    // Arahkan antre WA Kasir ke server aktif utama (VPS/BACKUP SERVER saat ori
+    // flapping, pengguna 21 Des 2026 12.39): hanya URL yang diubah, key tetap.
+    // acc:true wajib; origin dikembalikan untuk verifikasi wa-diagnostics.
+    if (action === 'set-wa-config') {
+      if (body.acc !== true) return res.status(403).json({ ok: false, error: 'acc:true wajib' });
+      const origin = nocBaseUrl(body.url);
+      if (!origin || !/^https:\/\//.test(origin)) return res.status(422).json({ ok: false, error: 'url https valid wajib' });
+      const { error } = await db.from('company_settings').update({ api_monitoring_url: origin }).eq('id', 1);
+      if (error) throw error;
+      return res.json({ ok: true, nocOrigin: origin });
+    }
+
     // Diagnosa jalur WA Kasir -> NOC + kirim ulang bukti lunas payment terakhir yang belum terkirim.
     if (action === 'wa-diagnostics' || action === 'resend-payment-receipt') {
       const config = await loadWaConfig(db);
@@ -332,7 +344,16 @@ export async function handleMuseAction(req, res, parsedBody) {
         runsnetSync:syncRes.data||[] };
       if (action === 'wa-diagnostics') return res.json(diag);
       if (body.acc !== true) return res.status(403).json({ok:false,error:'acc:true wajib'});
-      const tx = (txRes.data||[]).find(t=>!body.transactionId || t.id===body.transactionId) || (txRes.data||[])[0];
+      // invoiceNumber: cari transaksi persisnya (bukti lama di luar 5 terakhir,
+      // mis. Pemdes/SMP 21 Des tertahan dedup); tanpa itu perilaku lama.
+      let tx = null;
+      if (body.invoiceNumber) {
+        const { data: byInv } = await db.from('transactions').select('*').eq('invoice_number', body.invoiceNumber).limit(2);
+        if (byInv?.length !== 1) return res.status(404).json({ok:false,error:'transaksi invoice tidak ditemukan/ambigu',invoiceNumber:body.invoiceNumber});
+        tx = byInv[0];
+      } else {
+        tx = (txRes.data||[]).find(t=>!body.transactionId || t.id===body.transactionId) || (txRes.data||[])[0];
+      }
       if (!tx) return res.status(404).json({ok:false,error:'transaksi tidak ditemukan'});
       const { data: custs } = await db.from('customers').select('*').ilike('name', tx.customer_name).limit(2);
       const customer = custs?.length===1 ? custs[0] : null;
