@@ -270,6 +270,46 @@ export async function handleMuseAction(req, res, parsedBody) {
       return res.json({ ok: true, count: results.length, results });
     }
 
+    // Retry bukti lunas yang gagal diantre ke NOC (mis. server ori 502 saat kasir
+    // menyimpan payment, kasus Masjid 21 Des 2026): tanpa ini bukti tidak pernah
+    // terkirim karena tidak ada antrean yang bisa diambil gateway. Dipanggil loop
+    // gateway tiap 10 menit; idempoten per invoice (log success invoice sama =
+    // lewati, dedup NOC/gateway per invoice mencegah dobel ke pelanggan).
+    if (action === 'retry-failed-receipts') {
+      const config = await loadWaConfig(db);
+      if (!isWaConfigured(config)) return res.status(503).json({ ok: false, error: 'WA NOC belum dikonfigurasi' });
+      const since = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString();
+      const { data: logs, error } = await db.from('whatsapp_logs')
+        .select('created_at,status,phone_number,message').eq('kind', 'invoice')
+        .gte('created_at', since).order('created_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      const codeOf = (m) => (String(m || '').match(/INV(?:RT)?[-/][A-Z0-9][A-Z0-9/-]*/i) || [null])[0];
+      const successCodes = new Set((logs || []).filter((l) => l.status === 'success').map((l) => codeOf(l.message)).filter(Boolean));
+      const failed = (logs || []).filter((l) => l.status === 'failed' && codeOf(l.message) && !successCodes.has(codeOf(l.message)));
+      const results = [];
+      for (const log of failed.slice(0, 10)) {
+        const code = codeOf(log.message);
+        const { data: txs } = await db.from('transactions').select('*')
+          .or(`id.eq.${code},invoice_number.eq.${code}`).limit(2);
+        const tx = txs?.length === 1 ? txs[0] : null;
+        if (!tx) { results.push({ code, status: 'tx_not_found' }); continue; }
+        const { data: custs } = await db.from('customers').select('*').ilike('name', tx.customer_name).limit(2);
+        const customer = custs?.length === 1 ? custs[0] : null;
+        const phone = String(customer?.phone || log.phone_number || '').replace(/[^0-9]/g, '');
+        if (!phone) { results.push({ code, status: 'no_phone' }); continue; }
+        const receipt = { kind: 'cashier', code: String(tx.invoice_number || tx.id).slice(0, 40), custName: tx.customer_name,
+          ...(customer?.custid ? { custId: String(customer.custid).split('@')[0].slice(0, 40) } : {}),
+          ...(tx.package_name ? { packageName: tx.package_name } : {}), amount: Math.round(Number(tx.price) || 0),
+          paidAt: new Date(tx.date).toISOString(), ...(tx.payment_method ? { method: tx.payment_method } : {}),
+          ...(tx.cashier_name ? { cashier: tx.cashier_name } : {}) };
+        const sent = await sendWaMessage(config, { number: phone, receipt });
+        await db.from('whatsapp_logs').insert({ phone_number: phone, message: `Bukti pembayaran ${tx.customer_name} ${tx.invoice_number || tx.id}`, kind: 'invoice', status: sent.ok ? 'success' : 'failed', response_detail: JSON.stringify(sent.body ?? null).slice(0, 500), sender_name: 'Muse (retry bukti gagal)' });
+        if (sent.ok) successCodes.add(code);
+        results.push({ code, customerName: tx.customer_name, status: sent.ok ? 'queued' : 'failed', http: sent.status });
+      }
+      return res.json({ ok: true, count: results.length, results });
+    }
+
     // Diagnosa jalur WA Kasir -> NOC + kirim ulang bukti lunas payment terakhir yang belum terkirim.
     if (action === 'wa-diagnostics' || action === 'resend-payment-receipt') {
       const config = await loadWaConfig(db);
@@ -292,7 +332,8 @@ export async function handleMuseAction(req, res, parsedBody) {
       const already = (logRes.data||[]).some(l=>l.kind==='invoice'&&l.status==='success'&&String(l.phone_number||'').endsWith(phone.slice(-9)));
       // Cek log lebih dalam khusus invoice ini
       const { data: invLogs } = await db.from('whatsapp_logs').select('created_at,status,phone_number,message').eq('kind','invoice').order('created_at',{ascending:false}).limit(50);
-      const dup = (invLogs||[]).some(l=>l.status==='success'&&String(l.phone_number||'').endsWith(phone.slice(-9))&&(String(l.message||'').includes(tx.invoice_number||'\0')||String(l.message||'').includes(tx.customer_name||'\0')));
+      // Dedup hanya per invoice ini; nama pelanggan sama di invoice lain bukan dobel.
+      const dup = (invLogs||[]).some(l=>l.status==='success'&&String(l.phone_number||'').endsWith(phone.slice(-9))&&((tx.invoice_number&&String(l.message||'').includes(tx.invoice_number))||String(l.message||'').includes(tx.id)));
       if (dup && !body.force) return res.json({ok:true,alreadySent:true,transaction:tx});
       if (!isWaConfigured(config)) return res.status(503).json({ok:false,error:'WA NOC belum dikonfigurasi',diag});
       const receipt={kind:'cashier',code:String(tx.invoice_number||tx.id).slice(0,40),custName:tx.customer_name,
