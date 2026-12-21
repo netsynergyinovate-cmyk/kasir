@@ -283,12 +283,18 @@ export async function handleMuseAction(req, res, parsedBody) {
         .select('created_at,status,phone_number,message').eq('kind', 'invoice')
         .gte('created_at', since).order('created_at', { ascending: false }).limit(100);
       if (error) throw error;
-      const codeOf = (m) => (String(m || '').match(/INV(?:RT)?[-/][A-Z0-9][A-Z0-9/-]*/i) || [null])[0];
-      const successCodes = new Set((logs || []).filter((l) => l.status === 'success').map((l) => codeOf(l.message)).filter(Boolean));
-      const failed = (logs || []).filter((l) => l.status === 'failed' && codeOf(l.message) && !successCodes.has(codeOf(l.message)));
+      // Kode invoice dua format: RunsNet INVRT2026... (tanpa strip) dan id
+      // transaksi Kasir INV-<timestamp>. Log gagal/sukses bisa memuat format
+      // yang berbeda untuk invoice sama, jadi kumpulkan SEMUA kode per log;
+      // tanpa ini bukti INVRT tidak pernah di-retry (Mulyono 21 Des) dan
+      // bukti INV- di-retry selamanya walau sudah sukses (Masjid/Hasan).
+      const codesOf = (m) => [...new Set((String(m || '').match(/INVRT\d{6,}|INV[-/][A-Z0-9][A-Z0-9/-]*/gi) || []).map((c) => c.toUpperCase()))];
+      const successCodes = new Set((logs || []).filter((l) => l.status === 'success').flatMap((l) => codesOf(l.message)));
+      const failed = (logs || []).filter((l) => l.status === 'failed' && codesOf(l.message).length && !codesOf(l.message).some((c) => successCodes.has(c)));
       const results = [];
       for (const log of failed.slice(0, 10)) {
-        const code = codeOf(log.message);
+        const code = codesOf(log.message)[0];
+        if (successCodes.has(code)) continue;
         const { data: txs } = await db.from('transactions').select('*')
           .or(`id.eq.${code},invoice_number.eq.${code}`).limit(2);
         const tx = txs?.length === 1 ? txs[0] : null;
@@ -304,7 +310,7 @@ export async function handleMuseAction(req, res, parsedBody) {
           ...(tx.cashier_name ? { cashier: tx.cashier_name } : {}) };
         const sent = await sendWaMessage(config, { number: phone, receipt });
         await db.from('whatsapp_logs').insert({ phone_number: phone, message: `Bukti pembayaran ${tx.customer_name} ${tx.invoice_number || tx.id}`, kind: 'invoice', status: sent.ok ? 'success' : 'failed', response_detail: JSON.stringify(sent.body ?? null).slice(0, 500), sender_name: 'Muse (retry bukti gagal)' });
-        if (sent.ok) successCodes.add(code);
+        if (sent.ok) { successCodes.add(code); if (tx.invoice_number) successCodes.add(String(tx.invoice_number).toUpperCase()); if (tx.id) successCodes.add(String(tx.id).toUpperCase()); }
         results.push({ code, customerName: tx.customer_name, status: sent.ok ? 'queued' : 'failed', http: sent.status });
       }
       return res.json({ ok: true, count: results.length, results });
