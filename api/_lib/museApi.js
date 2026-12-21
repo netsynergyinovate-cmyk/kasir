@@ -299,6 +299,9 @@ export async function handleMuseAction(req, res, parsedBody) {
           .or(`id.eq.${code},invoice_number.eq.${code}`).limit(2);
         const tx = txs?.length === 1 ? txs[0] : null;
         if (!tx) { results.push({ code, status: 'tx_not_found' }); continue; }
+        // Log gagal bisa berkode INV-<id> sedangkan log sukses berkode
+        // INVRT... untuk transaksi sama: cek silang kedua kode transaksi.
+        if ([tx.id, tx.invoice_number].some((c) => c && successCodes.has(String(c).toUpperCase()))) continue;
         const { data: custs } = await db.from('customers').select('*').ilike('name', tx.customer_name).limit(2);
         const customer = custs?.length === 1 ? custs[0] : null;
         const phone = String(customer?.phone || log.phone_number || '').replace(/[^0-9]/g, '');
