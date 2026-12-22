@@ -276,8 +276,7 @@ export async function handleMuseAction(req, res, parsedBody) {
     // gateway tiap 10 menit; idempoten per invoice (log success invoice sama =
     // lewati, dedup NOC/gateway per invoice mencegah dobel ke pelanggan).
     if (action === 'retry-failed-receipts') {
-      const config = await loadWaConfig(db);
-      if (!isWaConfigured(config)) return res.status(503).json({ ok: false, error: 'WA NOC belum dikonfigurasi' });
+      const config = await loadWaConfig(db); // receipt: trigger VPS, bukan antre ORI
       const since = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString();
       const { data: logs, error } = await db.from('whatsapp_logs')
         .select('created_at,status,phone_number,message').eq('kind', 'invoice')
@@ -314,9 +313,51 @@ export async function handleMuseAction(req, res, parsedBody) {
         const sent = await sendWaMessage(config, { number: phone, receipt });
         await db.from('whatsapp_logs').insert({ phone_number: phone, message: `Bukti pembayaran ${tx.customer_name} ${tx.invoice_number || tx.id}`, kind: 'invoice', status: sent.ok ? 'success' : 'failed', response_detail: JSON.stringify(sent.body ?? null).slice(0, 500), sender_name: 'Muse (retry bukti gagal)' });
         if (sent.ok) { successCodes.add(code); if (tx.invoice_number) successCodes.add(String(tx.invoice_number).toUpperCase()); if (tx.id) successCodes.add(String(tx.id).toUpperCase()); }
-        results.push({ code, customerName: tx.customer_name, status: sent.ok ? 'queued' : 'failed', http: sent.status });
+        results.push({ code, customerName: tx.customer_name, status: sent.ok ? 'vps_trigger' : 'failed', http: sent.status });
       }
       return res.json({ ok: true, count: results.length, results });
+    }
+
+    // Trigger bukti payment dieksekusi VPS selalu on (22 Des 2026): gateway
+    // VPS menarik daftar ini tiap 5 detik, mengantre bukti di VPS lokal dan
+    // mengirim WA. Kasir/billing info tetap terhubung NOC ORI; bukti tidak
+    // pernah diantre ke ORI, jadi NOC down tidak menahan payment.
+    if (action === 'pending-receipts' || action === 'mark-receipt-queued') {
+      if (action === 'mark-receipt-queued') {
+        const code = String(body.code || '').slice(0, 40);
+        if (!code) return res.status(422).json({ ok: false, error: 'code wajib' });
+        await db.from('whatsapp_logs').insert({ phone_number: String(body.phoneTail || ''), message: `Bukti pembayaran ${code} vps_queued`, kind: 'invoice', status: 'vps_queued', response_detail: 'queued_vps', sender_name: 'Gateway VPS' });
+        return res.json({ ok: true, code, queued: 'vps' });
+      }
+      const since = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString();
+      const [txRes, logRes] = await Promise.all([
+        db.from('transactions').select('*').eq('status', 'LUNAS').gte('date', since).order('date', { ascending: false }).limit(20),
+        db.from('whatsapp_logs').select('created_at,status,phone_number,message,response_detail').eq('kind', 'invoice').gte('created_at', since).order('created_at', { ascending: false }).limit(200),
+      ]);
+      if (txRes.error) throw txRes.error;
+      const codesOf = (m) => [...new Set((String(m || '').match(/INVRT\d{6,}|INV[-/][A-Z0-9][A-Z0-9/-]*/gi) || []).map((c) => c.toUpperCase()))];
+      const queuedCodes = new Set((logRes.data || []).filter((l) => l.status === 'vps_queued').flatMap((l) => codesOf(l.message)));
+      const triggerCodes = new Set((logRes.data || []).filter((l) => l.status === 'failed' || String(l.response_detail || '').includes('vps_trigger')).flatMap((l) => codesOf(`${l.message} ${l.response_detail || ''}`)));
+      const loggedCodes = new Set((logRes.data || []).flatMap((l) => codesOf(l.message)));
+      const receipts = [];
+      for (const tx of txRes.data || []) {
+        const codes = [tx.id, tx.invoice_number].filter(Boolean).map((c) => String(c).toUpperCase());
+        if (codes.some((c) => queuedCodes.has(c))) continue;
+        const recentNoLog = Date.now() - new Date(tx.date).getTime() < 30 * 60 * 1000 && !codes.some((c) => loggedCodes.has(c));
+        if (!codes.some((c) => triggerCodes.has(c)) && !recentNoLog) continue;
+        const { data: custs } = await db.from('customers').select('*').ilike('name', tx.customer_name).limit(2);
+        const customer = custs?.length === 1 ? custs[0] : null;
+        const logPhone = (logRes.data || []).find((l) => codesOf(l.message).some((c) => codes.includes(c)))?.phone_number;
+        const phone = String(customer?.phone || logPhone || '').replace(/[^0-9]/g, '');
+        if (!phone) continue;
+        const code = String(tx.invoice_number || tx.id).slice(0, 40);
+        receipts.push({ code, phone, receipt: { kind: 'cashier', code, custName: tx.customer_name,
+          ...(customer?.custid ? { custId: String(customer.custid).split('@')[0].slice(0, 40) } : {}),
+          ...(tx.package_name ? { packageName: tx.package_name } : {}), amount: Math.round(Number(tx.price) || 0),
+          paidAt: new Date(tx.date).toISOString(), ...(tx.payment_method ? { method: tx.payment_method } : {}),
+          ...(tx.cashier_name ? { cashier: tx.cashier_name } : {}) } });
+      }
+      return res.json({ ok: true, count: receipts.length, receipts });
     }
 
     // Arahkan antre WA Kasir ke server aktif utama (VPS/BACKUP SERVER saat ori

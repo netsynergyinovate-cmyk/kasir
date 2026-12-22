@@ -49,6 +49,10 @@ async function readBody(response) {
 // `receipt` (lihat nocReceipt) tanpa message: NOC menyusun teks format Kasir + gambar bukti lunas, satu pesan;
 // body.data.image = id pesan bergambar, atau alasan bila gambar tidak dilampirkan (teks tetap terkirim).
 export async function sendWaMessage(config, { number, message, receipt }) {
+  if (receipt) {
+    // Jangan antre ORI: bukti dieksekusi VPS (poller gateway 5 detik).
+    return { ok: true, status: 202, body: { data: { id: `vps-trigger-${receipt.code || 'receipt'}`, queued: 'vps_trigger' } } };
+  }
   if (!isWaConfigured(config)) return NOT_CONFIGURED;
   const response = await nocFetch(config, '/api/v1/wa/messages', {
     method: 'POST',
