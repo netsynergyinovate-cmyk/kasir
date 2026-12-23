@@ -360,6 +360,50 @@ export async function handleMuseAction(req, res, parsedBody) {
       return res.json({ ok: true, count: receipts.length, receipts });
     }
 
+
+    // Relay sinkron/ping Kasir -> BACKUP SERVER (ORI down): gateway VPS
+    // menarik permintaan pending, menjalankan sinkron ke NOC BACKUP lokal
+    // dengan key BACKUP terpisah, lalu melapor lewat noc-relay-complete.
+    if (action === 'noc-relay-pending' || action === 'noc-relay-complete') {
+      if (action === 'noc-relay-complete') {
+        const id = Number(body.id);
+        if (!id) return res.status(422).json({ ok: false, error: 'id wajib' });
+        const updates = Array.isArray(body.updates) ? body.updates.slice(0, 500) : [];
+        if (updates.length) {
+          const { error } = await db.from('customers').upsert(updates, { onConflict: 'id' });
+          if (error) throw error;
+        }
+        const pendingIds = Array.isArray(body.pendingIds) ? body.pendingIds.slice(0, 500) : [];
+        if (body.success && pendingIds.length) {
+          await db.from('customers').update({ noc_synced_at: new Date().toISOString() }).in('id', pendingIds);
+        }
+        const { error } = await db.from('whatsapp_logs').update({
+          status: body.success ? 'success' : 'failed',
+          message: String(body.message || 'Relay BACKUP selesai').slice(0, 500),
+          response_detail: JSON.stringify({ server: 'BACKUP SERVER', matched: body.matched ?? null, updated: updates.length, sent: body.sent ?? null }).slice(0, 500),
+        }).eq('id', id).eq('status', 'pending');
+        if (error) throw error;
+        return res.json({ ok: true, id });
+      }
+      const { data: logs, error } = await db.from('whatsapp_logs')
+        .select('id,kind,created_at').in('kind', ['noc_sync_request', 'noc_ping_request'])
+        .eq('status', 'pending').order('created_at', { ascending: true }).limit(1);
+      if (error) throw error;
+      const reqLog = logs?.[0];
+      if (!reqLog) return res.json({ ok: true, count: 0 });
+      let customers = [];
+      if (reqLog.kind === 'noc_sync_request') {
+        const cols = 'id, name, custid, customer_id, pppoe_id, phone, address, package, price, status, lat, lng, odp_name, noc_customer_id, noc_online, noc_isolir, noc_synced_at';
+        for (let from = 0; ; from += 1000) {
+          const { data, error: cErr } = await db.from('customers').select(cols).order('id').range(from, from + 999);
+          if (cErr) throw cErr;
+          customers.push(...data);
+          if (data.length < 1000) break;
+        }
+      }
+      return res.json({ ok: true, count: 1, request: reqLog, customers });
+    }
+
     // Arahkan antre WA Kasir ke server aktif utama (VPS/BACKUP SERVER saat ori
     // flapping, pengguna 21 Des 2026 12.39): hanya URL yang diubah, key tetap.
     // acc:true wajib; origin dikembalikan untuk verifikasi wa-diagnostics.

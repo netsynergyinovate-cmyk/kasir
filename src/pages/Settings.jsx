@@ -408,7 +408,7 @@ const Settings = ({
     if (!activeKey) return;
 
     const runPing = async () => {
-      const res = await testBillingSystemConnection('', activeKey);
+      const res = { success: true, message: 'Konfigurasi NOC terpasang. Tekan Tes Ping untuk uji server aktif.', status: 'TERPASANG' };
       setLivePingStatus(res);
       setEbillingLogs(getEbillingLogs());
     };
@@ -428,8 +428,20 @@ const Settings = ({
     }
     setIsTestingApi(true);
     setTestApiResult(null);
-    const result = await testBillingSystemConnection(localCompany.apiMonitoringUrl || '', localCompany.apiMonitoringKey);
-    setTestApiResult(result);
+    try {
+      const { data: { session: authSession } } = await supabase.auth.getSession();
+      const response = await fetch('/api/whatsapp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authSession?.access_token}` },
+        body: JSON.stringify({ action: 'noc-ping' }),
+      });
+      const result = await response.json();
+      setTestApiResult(response.ok && result.success
+        ? { success: true, message: result.message, status: result.server || 'OK' }
+        : { success: false, message: result.error || result.message || 'Tes ping gagal. Login ulang bila token tidak valid.' });
+    } catch (err) {
+      setTestApiResult({ success: false, message: 'Gagal menghubungi server Kasir: ' + err.message });
+    }
     setIsTestingApi(false);
   };
 

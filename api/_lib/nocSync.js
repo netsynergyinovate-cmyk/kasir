@@ -194,6 +194,24 @@ async function importFromNoc(adminClient, config, ids) {
   return { success: true, imported: rows.length, message: `${rows.length} pelanggan NOC diimpor. Lengkapi paket & harganya di halaman Pelanggan.` };
 }
 
+// ORI tidak terjangkau (502/down): antrekan relay ke BACKUP SERVER. Gateway VPS
+// menarik antrean ini (muse action noc-relay-pending), sinkron ke NOC BACKUP
+// lokal dengan API key BACKUP yang berbeda dari ORI, lalu melapor selesai.
+// Kasir tidak pernah memegang key BACKUP dan tidak membuka Funnel baru.
+export async function queueNocRelay(adminClient, kind) {
+  const since = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const { data: pending } = await adminClient.from('whatsapp_logs')
+    .select('id,created_at').eq('kind', kind).eq('status', 'pending')
+    .gte('created_at', since).order('created_at', { ascending: false }).limit(1);
+  if (pending?.length) return pending[0].id;
+  const { data, error } = await adminClient.from('whatsapp_logs').insert({
+    phone_number: '-', message: kind === 'noc_sync_request' ? 'Sinkron pelanggan NOC via BACKUP SERVER' : 'Tes ping NOC via BACKUP SERVER',
+    kind, status: 'pending', response_detail: 'relay_backup', sender_name: 'Kasir',
+  }).select('id').single();
+  if (error) throw new Error(`Gagal mengantre relay BACKUP: ${error.message}`);
+  return data.id;
+}
+
 // Aksi 'noc-sync' / 'noc-import' lewat /api/whatsapp (Vercel Hobby dibatasi 12 function).
 export async function handleNocAction(req, res, action, body) {
   const staff = action === 'noc-import' ? await verifyPermission(req, 'customers.create') : await verifyStaff(req);
@@ -209,8 +227,23 @@ export async function handleNocAction(req, res, action, body) {
   }
 
   try {
+    if (action === 'noc-ping') {
+      try {
+        const rows = await fetchNocCustomers(config);
+        res.status(200).json({ success: true, server: 'ORI', message: `Ping ORI berhasil, ${rows.length} pelanggan terbaca.` });
+      } catch {
+        const id = await queueNocRelay(staff.adminClient, 'noc_ping_request');
+        res.status(200).json({ success: true, queued: true, relayId: id, server: 'BACKUP SERVER', message: 'ORI tidak terjangkau. Tes ping diantrekan ke BACKUP SERVER, hasil masuk log ±15 detik.' });
+      }
+      return;
+    }
     if (action === 'noc-sync') {
-      res.status(200).json(await sync(staff.adminClient, config));
+      try {
+        res.status(200).json(await sync(staff.adminClient, config));
+      } catch (err) {
+        const id = await queueNocRelay(staff.adminClient, 'noc_sync_request');
+        res.status(200).json({ success: true, queued: true, relayId: id, server: 'BACKUP SERVER', message: `ORI tidak terjangkau (${err.message}). Sinkron diantrekan ke BACKUP SERVER, hasil masuk log ±15 detik.` });
+      }
       return;
     }
     const ids = Array.isArray(body.ids) ? body.ids.slice(0, 500) : [];

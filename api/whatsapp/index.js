@@ -697,7 +697,7 @@ export default async function handler(req, res) {
   // Menumpang fungsi ini karena batas jumlah Vercel Function; auth x-muse-secret di museApi.
   if (req.headers['x-muse-secret']) { await handleMuseAction(req, res, body); return; }
 
-  if (action === 'noc-sync' || action === 'noc-import') {
+  if (action === 'noc-sync' || action === 'noc-import' || action === 'noc-ping') {
     await handleNocAction(req, res, action, body);
     return;
   }
