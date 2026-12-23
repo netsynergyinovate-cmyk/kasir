@@ -407,13 +407,26 @@ export async function handleMuseAction(req, res, parsedBody) {
     // Arahkan antre WA Kasir ke server aktif utama (VPS/BACKUP SERVER saat ori
     // flapping, pengguna 21 Des 2026 12.39): hanya URL yang diubah, key tetap.
     // acc:true wajib; origin dikembalikan untuk verifikasi wa-diagnostics.
+    if (action === 'noc-relay-queue') {
+      if (body.acc !== true) return res.status(403).json({ ok: false, error: 'acc:true wajib' });
+      const kind = body.kind === 'noc_sync_request' ? 'noc_sync_request' : 'noc_ping_request';
+      const { data, error } = await db.from('whatsapp_logs').insert({
+        phone_number: '-', message: kind === 'noc_sync_request' ? 'Sinkron pelanggan NOC via BACKUP SERVER' : 'Tes ping NOC via BACKUP SERVER',
+        kind, status: 'pending', response_detail: 'relay_backup', sender_name: 'Kasir',
+      }).select('id').single();
+      if (error) throw error;
+      return res.json({ ok: true, queued: true, relayId: data.id, server: 'BACKUP SERVER' });
+    }
+
     if (action === 'set-wa-config') {
       if (body.acc !== true) return res.status(403).json({ ok: false, error: 'acc:true wajib' });
       const origin = nocBaseUrl(body.url);
       if (!origin || !/^https:\/\//.test(origin)) return res.status(422).json({ ok: false, error: 'url https valid wajib' });
-      const { error } = await db.from('company_settings').update({ api_monitoring_url: origin }).eq('id', 1);
+      const patch = { api_monitoring_url: origin };
+      if (typeof body.apiKey === 'string' && body.apiKey.startsWith('noc_')) patch.api_monitoring_key = body.apiKey;
+      const { error } = await db.from('company_settings').update(patch).eq('id', 1);
       if (error) throw error;
-      return res.json({ ok: true, nocOrigin: origin });
+      return res.json({ ok: true, nocOrigin: origin, keyUpdated: Boolean(patch.api_monitoring_key) });
     }
 
     // Diagnosa jalur WA Kasir -> NOC + kirim ulang bukti lunas payment terakhir yang belum terkirim.
