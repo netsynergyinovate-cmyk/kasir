@@ -115,6 +115,13 @@ describe('planAutoSync', () => {
     expect(packageInserts).toEqual([{ name: 'NET 30 Mbps', price: 300000 }]);
   });
 
+  it('terminate di Kasir tidak dihidupkan lagi oleh Runsnet yang masih aktif', () => {
+    const { customerUpdates } = run({
+      kasirCustomers: [{ id: 'C1', custid: 'C1', name: 'Budi', package: 'NET 10 Mbps', status: 'terminate' }],
+    });
+    expect(customerUpdates).toEqual([expect.objectContaining({ id: 'C1', package: 'NET 30 Mbps', status: 'terminate' })]);
+  });
+
   it('nama paket dobel di Runsnet hanya ditambah sekali', () => {
     const { packageInserts } = run({ runsnetPackages: [{ name: 'NET 30 Mbps', price: 300000 }, { name: ' net 30 mbps', price: 300000 }] });
     expect(packageInserts).toEqual([{ name: 'NET 30 Mbps', price: 300000 }]);

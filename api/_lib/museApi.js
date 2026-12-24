@@ -4,6 +4,7 @@ import { getServiceClient } from './supabaseAdmin.js';
 import { loadWaConfig, isWaConfigured, sendWaMessage, nocBaseUrl } from './nocWhatsappClient.js';
 import { planAdminReminders, buildAdminIsolirMessage, adminWaPhone, isolirSincePatches } from '../../src/utils/isolirReminder.js';
 import { syncPayment } from './paymentSync.js';
+import { getRunsnetSession, inspectRunsnetTerminate, terminateRunsnetCustomer, isRunsnetConfigured } from './runsnetClient.js';
 
 // API penuh Kasir untuk Muse: perintah pengguna ke Muse diteruskan ke sini.
 // Auth: header x-muse-secret / Authorization Bearer. Nilai secret tidak ada di repo;
@@ -175,6 +176,81 @@ export async function handleMuseAction(req, res, parsedBody) {
         .update({ phone: digits }).eq('id', cust.id).select('id,name,custid,phone').single();
       if (upErr) throw upErr;
       return res.json({ ok: true, name: updated.name, custid: updated.custid, phoneTail: digits.slice(-4) });
+    }
+
+    // Terminate pelanggan berhenti berlangganan: Kasir status='terminate' (nilai resmi existing:
+    // tidak ditagih pengingat isolir, keluar daftar pembayaran) + Runsnet terminate bila field
+    // status form Edit-nya terbukti ada. TIDAK menghapus customers/transactions/invoice/payment,
+    // TIDAK mengosongkan phone (audit/kontak tetap), tidak reboot modem.
+    // dryRun:true = inspect Kasir+Runsnet saja. Eksekusi wajib acc:true + custid persis +
+    // expectedName cocok di Kasir dan Runsnet (bila ditemukan), supaya tidak salah pelanggan.
+    if (action === 'customer-terminate') {
+      const { custid, expectedName, acc, dryRun } = body;
+      if (!custid) return res.status(422).json({ ok: false, error: 'custid wajib' });
+      if (!dryRun && acc !== true) return res.status(403).json({ ok: false, error: 'acc:true wajib untuk terminate' });
+      const { data: rows, error } = await db.from('customers').select('*').eq('custid', String(custid)).limit(2);
+      if (error) throw error;
+      if (!rows?.length) return res.status(404).json({ ok: false, error: 'pelanggan Kasir tidak ditemukan' });
+      if (rows.length > 1) return res.status(409).json({ ok: false, error: 'pelanggan Kasir ambigu', candidates: rows.map((r) => r.name) });
+      const cust = rows[0];
+      const normName = (v) => String(v || '').trim().toUpperCase();
+      if (expectedName && normName(cust.name) !== normName(expectedName)) {
+        return res.status(409).json({ ok: false, error: `nama Kasir "${cust.name}" tidak cocok expectedName`, custid: cust.custid });
+      }
+      const txCount = async () => {
+        const { count, error: txErr } = await db.from('transactions')
+          .select('id', { count: 'exact', head: true }).eq('customer_name', cust.name);
+        if (txErr) throw txErr;
+        return count ?? null;
+      };
+      const phoneTail = String(cust.phone || '').replace(/[^0-9]/g, '').slice(-4) || null;
+      const kasirBefore = {
+        id: cust.id, name: cust.name, custid: cust.custid, status: cust.status ?? null,
+        package: cust.package ?? null, price: cust.price ?? null, phoneTail,
+        nocIsolir: 'noc_isolir' in cust ? cust.noc_isolir : undefined,
+        transactionsByName: await txCount(),
+      };
+      let runsnet = null;
+      let runsnetError = null;
+      if (!isRunsnetConfigured()) {
+        runsnetError = 'RUNSNET_USERNAME/PASSWORD belum terkonfigurasi di Vercel';
+      } else {
+        try {
+          const session = await getRunsnetSession(db);
+          runsnet = dryRun
+            ? { status: 'inspect', ...(await inspectRunsnetTerminate(session, String(custid))) }
+            : await terminateRunsnetCustomer(session, String(custid));
+          const runsnetName = runsnet.name || runsnet.before?.name;
+          if (expectedName && runsnetName && normName(runsnetName) !== normName(expectedName)) {
+            return res.status(409).json({ ok: false, error: `nama Runsnet "${runsnetName}" tidak cocok expectedName`, kasirBefore, runsnet });
+          }
+        } catch (err) {
+          runsnetError = err.message;
+        }
+      }
+      if (dryRun) return res.json({ ok: !runsnetError, dryRun: true, kasirBefore, runsnet, runsnetError });
+
+      const patch = { status: 'terminate' };
+      if ('isolir_since' in cust) patch.isolir_since = null;
+      if ('noc_isolir' in cust) patch.noc_isolir = false;
+      if ('last_synced' in cust) patch.last_synced = new Date().toISOString();
+      const { data: updated, error: upErr } = await db.from('customers')
+        .update(patch).eq('id', cust.id).select('*').single();
+      if (upErr) throw upErr;
+      const kasirAfter = {
+        id: updated.id, name: updated.name, custid: updated.custid, status: updated.status ?? null,
+        package: updated.package ?? null, price: updated.price ?? null,
+        phoneTail: String(updated.phone || '').replace(/[^0-9]/g, '').slice(-4) || null,
+        nocIsolir: 'noc_isolir' in updated ? updated.noc_isolir : undefined,
+        transactionsByName: await txCount(),
+      };
+      const runsnetOk = ['terminated', 'already_terminate'].includes(runsnet?.status);
+      return res.json({
+        ok: kasirAfter.status === 'terminate' && runsnetOk,
+        partial: kasirAfter.status === 'terminate' && !runsnetOk,
+        kasirBefore, kasirAfter, runsnet, runsnetError,
+        note: 'Invoice/transaksi/payment tidak dihapus; phone dipertahankan.',
+      });
     }
 
     // Kirim WA hanya dengan acc:true eksplisit dari perintah pengguna yang sudah ACC isi+penerima.

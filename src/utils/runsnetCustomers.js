@@ -133,6 +133,8 @@ const sameName = (a, b) => String(a || '').trim().toUpperCase() === String(b || 
 
 // Rencana sinkron otomatis Runsnet -> KAsir (dijalankan tiap aplikasi dibuka). Runsnet = sumber kebenaran untuk
 // nama, paket, status pelanggan dan harga paket. Hanya baris yang BERUBAH yang ditulis; tidak pernah menghapus.
+// Pengecualian terminate: keputusan berhenti di Kasir tidak dihidupkan lagi oleh status Runsnet yang belum
+// ikut terminate (tagihan/pengingat harus tetap berhenti); nama/paket tetap disinkronkan.
 // protectedIds = id pelanggan Kasir yang editannya belum di-push ke Runsnet: namanya tidak ditimpa nama Runsnet.
 // Pelanggan Runsnet baru dilewati kalau namanya sama dengan pelanggan KAsir lama tanpa custid (biar tidak dobel,
 // itu urusan penyamaan manual).
@@ -146,8 +148,9 @@ export function planAutoSync({ runsnetCustomers, kasirCustomers, runsnetPackages
     const existing = byCustid.get(r.custid);
     if (existing) {
       const name = protectedIds.has(String(existing.id)) ? existing.name : r.name;
-      if (existing.name !== name || existing.package !== r.package || existing.status !== r.status) {
-        customerUpdates.push({ id: existing.id, name, package: r.package, status: r.status, last_synced: new Date().toISOString() });
+      const status = String(existing.status || '').trim().toLowerCase() === 'terminate' ? 'terminate' : r.status;
+      if (existing.name !== name || existing.package !== r.package || existing.status !== status) {
+        customerUpdates.push({ id: existing.id, name, package: r.package, status, last_synced: new Date().toISOString() });
       }
     } else if (!unlinked.some((c) => sameName(c.name, r.name))) {
       customerInserts.push(buildCustomerUpsert(r, null));

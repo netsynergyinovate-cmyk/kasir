@@ -477,7 +477,7 @@ export async function fetchAllCustomers({ cookie, menu }) {
 // menebak Customer ID pelanggan yang baru saja didaftarkan (submitNewCustomer tidak mengembalikan
 // Customer ID sama sekali, cuma konfirmasi redirect). Nama bisa kembar, makanya caller wajib
 // menangani kemungkinan 0 atau lebih dari 1 hasil, bukan asumsi selalu tepat 1.
-export async function findCustomersByName({ cookie, menu }, name) {
+async function searchCustomerRows({ cookie, menu }, name) {
   const listUrl = new URL(`${getBaseUrl()}/view/index.php`);
   listUrl.searchParams.set(menu.menuKeyParam, menu.customersMenuValue);
 
@@ -509,7 +509,11 @@ export async function findCustomersByName({ cookie, menu }, name) {
   if (!response.ok) throw new Error(`Mencari pelanggan Runsnet gagal: HTTP ${response.status}`);
 
   const json = await response.json();
-  const rows = json.data || [];
+  return json.data || [];
+}
+
+export async function findCustomersByName(session, name) {
+  const rows = await searchCustomerRows(session, name);
   return rows.map(parsePelangganRow).filter(Boolean);
 }
 
@@ -626,7 +630,7 @@ async function loadEditForm(cookie, editHref) {
     if (/name="username"/.test(html)) throw new Error(SESSION_KICKED_MESSAGE);
     throw new Error('Form Edit Pelanggan Runsnet tidak terbaca. Struktur halaman Runsnet mungkin berubah.');
   }
-  return { url, fields, csrfToken: (html.match(/<meta name="csrf-token" content="([^"]+)"/) || [])[1] || null };
+  return { url, fields, html, csrfToken: (html.match(/<meta name="csrf-token" content="([^"]+)"/) || [])[1] || null };
 }
 
 // Isi form Edit pelanggan Runsnet (hanya baca, tidak menyimpan apa pun). null = tidak ada di Runsnet.
@@ -663,4 +667,156 @@ export async function updateRunsnetCustomer({ cookie, menu }, custid, edit) {
     throw new Error(`Runsnet menyimpan, tapi isi ${wrong.join(', ')} berbeda dari yang dikirim. Cek pelanggan ${custid} di Runsnet.`);
   }
   return { status: 'updated', message: changes.join('; ') };
+}
+
+// --- Terminate pelanggan Runsnet (berhenti berlangganan, BUKAN hapus) ---
+// Runsnet tidak punya API resmi; jalur yang terbukti ada di repo ini hanya form Edit Pelanggan
+// dan tombol-tombol di kolom Action daftar Pelanggan. Terminate HANYA dieksekusi bila form Edit
+// benar-benar punya field status dengan opsi Terminate yang terbaca dari HTML aslinya. Bila tidak,
+// inspect mengembalikan label tombol + nama fungsi JS-nya (nilai kunci menu/terenkripsi disamarkan)
+// supaya jalur resminya bisa dipastikan dulu — tidak menebak endpoint hapus/terminate.
+const redactRunsnetSecrets = (s) => String(s || '')
+  .replace(/[A-Za-z0-9+/=_-]{24,}/g, '<redacted>')
+  .replace(/\s+/g, ' ')
+  .slice(0, 600);
+
+function parseSelectOptions(html) {
+  const selects = [];
+  for (const m of String(html).matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/gi)) {
+    const name = (m[1].match(/\bname=["']([^"']+)["']/i) || [])[1];
+    if (!name) continue;
+    const options = [...m[2].matchAll(/<option\b([^>]*)>([\s\S]*?)(?=<option\b|$)/gi)].map((o) => ({
+      value: (o[1].match(/\bvalue=["']([^"']*)["']/i) || [])[1] ?? stripHtml(o[2]),
+      label: stripHtml(o[2]),
+      selected: /\bselected\b/i.test(o[1]),
+    }));
+    selects.push({ name, options });
+  }
+  return selects;
+}
+
+function statusCandidates(fields, html) {
+  const candidates = [];
+  for (const sel of parseSelectOptions(html)) {
+    const terminate = sel.options.find((o) => /terminat/i.test(`${o.value} ${o.label}`));
+    if (terminate || /status|state|aktif|terminat/i.test(sel.name)) {
+      candidates.push({
+        field: sel.name, kind: 'select', current: fields[sel.name] ?? null,
+        options: sel.options, terminateValue: terminate ? terminate.value : null,
+      });
+    }
+  }
+  // Radio/checkbox status: nilai Terminate harus benar-benar ada di HTML untuk field yang sama.
+  for (const [field, current] of Object.entries(fields)) {
+    if (!/status|state|aktif|terminat/i.test(field) || candidates.some((c) => c.field === field)) continue;
+    const values = [...String(html).matchAll(new RegExp(`name=["']${field}["'][^>]*\\bvalue=["']([^"']*)["']|\\bvalue=["']([^"']*)["'][^>]*name=["']${field}["']`, 'gi'))]
+      .map((m) => m[1] ?? m[2]);
+    const terminateValue = values.find((v) => /terminat/i.test(v)) || null;
+    candidates.push({ field, kind: 'input', current, options: values.map((value) => ({ value, label: value })), terminateValue });
+  }
+  return candidates;
+}
+
+function actionButtons(rawRow) {
+  const html = String(rawRow?.[11] || '');
+  const buttons = [];
+  for (const m of html.matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/gi)) {
+    const attrs = m[2];
+    buttons.push({
+      label: stripHtml(m[3]) || null,
+      onclickFn: (attrs.match(/onclick=["'][^"']*?([A-Za-z_$][\w$]*)\s*\(/i) || [])[1] || null,
+      hasHref: /\bhref=["'][^"']+["']/i.test(attrs),
+      title: (attrs.match(/\btitle=["']([^"']+)["']/i) || [])[1] || null,
+    });
+  }
+  return buttons;
+}
+
+async function pelangganPageHints({ cookie, menu }) {
+  const listUrl = new URL(`${getBaseUrl()}/view/index.php`);
+  listUrl.searchParams.set(menu.menuKeyParam, menu.customersMenuValue);
+  const response = await fetch(listUrl, { headers: { Cookie: cookie } });
+  const rawHtml = await response.text();
+  const html = rawHtml + [...rawHtml.matchAll(/data:text\/javascript;charset=utf-8;base64,([A-Za-z0-9+/=]+)/g)]
+    .map((s) => Buffer.from(s[1], 'base64').toString('utf8')).join('\n');
+  const hints = [];
+  for (const m of html.matchAll(/terminat|berhenti|nonaktif|hapus|delete/gi)) {
+    const start = Math.max(0, m.index - 220);
+    const snippet = redactRunsnetSecrets(html.slice(start, m.index + 380));
+    if (snippet && !hints.includes(snippet)) hints.push(snippet);
+    if (hints.length >= 8) break;
+  }
+  const functions = [...new Set([...html.matchAll(/function\s+([A-Za-z_$][\w$]*(?:terminat|hapus|delete|nonaktif)[\w$]*)\s*\(/gi)].map((m) => m[1]))];
+  return { functions, hints };
+}
+
+export async function inspectRunsnetTerminate(session, custid) {
+  const rawRows = await searchCustomerRows(session, custid);
+  const parsedRows = rawRows.map(parsePelangganRow).filter(Boolean);
+  const row = parsedRows.find((c) => c.custid === custid) || null;
+  if (!row) return { found: false, custid };
+  const rawRow = rawRows[parsedRows.indexOf(row)];
+  let edit = null;
+  if (row.editHref) {
+    const { fields, html } = await loadEditForm(session.cookie, row.editHref);
+    if (fields.pac_code !== custid) throw new Error(`Form Runsnet milik ${fields.pac_code}, bukan ${custid}; dibatalkan.`);
+    edit = {
+      fieldNames: Object.keys(fields),
+      statusCandidates: statusCandidates(fields, html),
+      // Nilai non-PII yang relevan saja; nama/HP/alamat tidak dikembalikan.
+      pacExpired: fields.pac_expired ?? null,
+      pacType: fields.pac_type ?? null,
+    };
+  }
+  const page = await pelangganPageHints(session).catch((err) => ({ functions: [], hints: [], error: err.message }));
+  return {
+    found: true,
+    custid: row.custid,
+    name: row.name,
+    package: row.package,
+    runsnetStatus: row.runsnetStatus,
+    kasirStatus: row.status,
+    connection: row.connection,
+    actionButtons: actionButtons(rawRow),
+    edit,
+    page,
+  };
+}
+
+export async function terminateRunsnetCustomer(session, custid) {
+  const before = await inspectRunsnetTerminate(session, custid);
+  if (!before.found) return { status: 'not_found', before };
+  if (/^terminat/i.test(before.runsnetStatus || '') || before.kasirStatus === 'terminate') {
+    return { status: 'already_terminate', before, after: before };
+  }
+  const candidates = (before.edit?.statusCandidates || []).filter((c) => c.terminateValue != null && String(c.current ?? '') !== String(c.terminateValue));
+  if (candidates.length !== 1) {
+    return {
+      status: 'blocked_no_status_field',
+      message: candidates.length === 0
+        ? 'Form Edit Runsnet tidak punya field status dengan opsi Terminate yang terbaca; terminate tidak ditebak lewat hapus/endpoint lain.'
+        : `Field status Terminate ambigu (${candidates.map((c) => c.field).join(', ')}); tidak dieksekusi.`,
+      before,
+    };
+  }
+  const [candidate] = candidates;
+  const row = (await findCustomersByName(session, custid)).find((c) => c.custid === custid);
+  const { url, fields, csrfToken } = await loadEditForm(session.cookie, row.editHref);
+  if (fields.pac_code !== custid) throw new Error(`Form Runsnet milik ${fields.pac_code}, bukan ${custid}; dibatalkan.`);
+  const next = { ...fields, [candidate.field]: candidate.terminateValue };
+  await postCustomerForm(url, session.cookie, next, csrfToken || session.menu.csrfToken, 'terminate pelanggan');
+  const afterFields = (await loadEditForm(session.cookie, row.editHref)).fields;
+  const changedFields = [...new Set([...Object.keys(next), ...Object.keys(afterFields)])]
+    .filter((k) => (afterFields[k] ?? '') !== (fields[k] ?? ''));
+  const after = await inspectRunsnetTerminate(session, custid);
+  const ok = /^terminat/i.test(after.runsnetStatus || '') || after.kasirStatus === 'terminate';
+  return {
+    status: ok ? 'terminated' : 'submitted_not_terminated',
+    field: candidate.field,
+    from: candidate.current,
+    to: candidate.terminateValue,
+    changedFields,
+    before,
+    after,
+  };
 }
