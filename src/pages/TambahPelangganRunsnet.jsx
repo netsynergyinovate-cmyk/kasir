@@ -652,6 +652,11 @@ const TambahPelangganRunsnet = ({ session, onSaved }) => {
 
         {step === 4 && (
           <>
+            <div className="web:col-span-2 bg-emerald-600 text-white rounded-2xl p-4">
+              <span className="block text-[10px] font-black uppercase tracking-wide text-emerald-100">PPPoE — paling atas</span>
+              <span className="block text-sm font-black mt-1">PPPoE dibuat &amp; dikirim RunsNet sesudah tombol Kirim ke Runsnet ditekan.</span>
+              <span className="block text-[11px] text-emerald-50 mt-1">Username + password PPPoE asli tampil paling atas di layar sukses, Riwayat Pelanggan Baru, dan pop-up detail. Input ke ONT mengikuti panduan klik per halaman di bawah.</span>
+            </div>
             <div className="p-3.5 web:col-span-2 bg-gray-50 border border-gray-200 rounded-xl grid grid-cols-2 gap-3">
               <div>
                 <span className="block text-[10px] font-bold text-gray-400 uppercase">Nama</span>
@@ -700,7 +705,17 @@ const TambahPelangganRunsnet = ({ session, onSaved }) => {
                         <div key={stepGuide.judul} className="border-t border-gray-100 pt-3">
                           <h5 className="text-xs font-black text-gray-900">{stepGuide.judul}</h5>
                           <p className="text-[11px] text-gray-500 mt-1">{stepGuide.teks}</p>
-                          {stepGuide.img && <img src={stepGuide.img} alt={stepGuide.judul} loading="lazy" className="mt-2 w-full max-w-sm mx-auto rounded-2xl border border-gray-200" />}
+                          {stepGuide.img && (
+                            <div className="relative mt-2 w-full max-w-sm mx-auto">
+                              <img src={stepGuide.img} alt={stepGuide.judul} loading="lazy" className="w-full rounded-2xl border border-gray-200" />
+                              {stepGuide.klik && (
+                                <span className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center pointer-events-none" style={{ left: `${stepGuide.klik.x}%`, top: `${stepGuide.klik.y}%` }}>
+                                  <span className="w-10 h-10 rounded-full border-4 border-red-500 bg-red-500/20 animate-pulse flex items-center justify-center text-red-600 font-black text-sm shadow-lg">◎</span>
+                                  <span className="mt-1 bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full whitespace-nowrap shadow">{stepGuide.klik.label}</span>
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
