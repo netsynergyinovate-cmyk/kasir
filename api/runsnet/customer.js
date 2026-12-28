@@ -7,6 +7,7 @@ import {
   fetchProfilePrice,
   updateRunsnetCustomer,
   readRunsnetCustomer,
+  inspectRunsnetWorkOrder,
 } from '../_lib/runsnetClient.js';
 import { buildCustomerPayload, validateCustomerForm } from '../../src/utils/runsnetCustomerForm.js';
 import { fillFromRunsnetForm } from '../../src/utils/runsnetCustomers.js';
@@ -116,6 +117,29 @@ async function handlePullDetails(req, res, session, adminClient) {
   res.status(200).json({ success: true, results });
 }
 
+// Baca balik PPPoE ASLI pelanggan dari form Edit Runsnet (pac_user/pac_secr) sesudah penambahan.
+// PPPoE dibuat RunsNet (pac_user/pac_secr dikirim kosong), jadi nilai ini satu-satunya sumber
+// kebenaran untuk layar sukses/Riwayat/checker WO — bukan konvensi tebakan.
+async function handleReadPppoe(req, res, session) {
+  const custid = String(req.body?.custid || '').trim();
+  if (!custid) { res.status(400).json({ error: 'custid wajib diisi.' }); return; }
+  const fields = await readRunsnetCustomer(session, custid);
+  if (!fields) { res.status(404).json({ error: 'Pelanggan tidak ditemukan di Runsnet.' }); return; }
+  res.status(200).json({
+    success: true,
+    custid,
+    pppoeUsername: String(fields.pac_user || '').trim() || null,
+    pppoePassword: String(fields.pac_secr || '').trim() || null,
+  });
+}
+
+// Inspect WO Runsnet read-only (memetakan tombol/modal WO, tidak mengeksekusi apa pun).
+async function handleWoInspect(req, res, session) {
+  const custid = String(req.body?.custid || '').trim();
+  if (!custid) { res.status(400).json({ error: 'custid wajib diisi.' }); return; }
+  res.status(200).json({ success: true, ...(await inspectRunsnetWorkOrder(session, custid)) });
+}
+
 const ACTIONS = {
   'form-options': handleFormOptions,
   'profile-price': handleProfilePrice,
@@ -123,6 +147,8 @@ const ACTIONS = {
   'find-customer': handleFindCustomer,
   'update-customers': handleUpdateCustomers,
   'pull-details': handlePullDetails,
+  'read-pppoe': handleReadPppoe,
+  'wo-inspect': handleWoInspect,
 };
 const ACTION_PERMISSION = { 'update-customers': 'customers.edit', 'pull-details': 'customers.edit' }; // lainnya: customers.create
 

@@ -6,7 +6,7 @@ import InstansiA4Preview from './InstansiA4Preview';
 // Pratinjau A4 layar penuh untuk HP: dokumen dirender di ukuran asli (210mm) lalu diskalakan supaya
 // muat di layar (dihitung ulang tiap resize), dan dikembalikan ke ukuran asli saat dicetak/diunduh
 // PDF supaya hasilnya identik dengan dokumen A4 sungguhan.
-const InstansiPreviewModal = ({ invoiceData, lineItems, subtotal, profile, onClose }) => {
+const InstansiPreviewModal = ({ invoiceData, lineItems, subtotal, profile, onClose, autoDownload = false }) => {
   const outerRef = useRef(null);
   const contentRef = useRef(null);
   const [scale, setScale] = useState(1);
@@ -41,12 +41,27 @@ const InstansiPreviewModal = ({ invoiceData, lineItems, subtotal, profile, onClo
     try {
       // jsPDF/html-to-image (~400 KB) baru diunduh saat dipakai, bukan saat halaman dibuka.
       const { downloadInvoicePdf } = await import('../utils/instansiPdfExport');
-      await downloadInvoicePdf(contentRef.current, invoiceData.invoiceNumber, invoiceData.institutionName);
+      await downloadInvoicePdf(contentRef.current, {
+        issuedDate: invoiceData.issuedDate,
+        institutionName: invoiceData.institutionName,
+        clientId: invoiceData.clientId,
+        invoiceNumber: invoiceData.invoiceNumber,
+      });
     } catch (err) {
       alert('Gagal membuat PDF: ' + err.message);
     }
     setDownloading(false);
   };
+
+  // Tombol Download PDF di kartu invoice membuka pratinjau ini lalu langsung mengunduh PDF-nya.
+  const autoDownloadedRef = useRef(false);
+  useEffect(() => {
+    if (!autoDownload || autoDownloadedRef.current) return;
+    autoDownloadedRef.current = true;
+    const t = setTimeout(() => { handleDownload(); }, 600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoDownload]);
 
   // Portal ke body: halaman /instansi berada di dalam wrapper print:hidden milik App.
   return createPortal(
@@ -75,7 +90,7 @@ const InstansiPreviewModal = ({ invoiceData, lineItems, subtotal, profile, onClo
           Tutup
         </button>
         <button type="button" onClick={handleDownload} disabled={downloading} className="flex-1 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-black py-3.5 rounded-2xl shadow-xl transition-all active:scale-95 flex items-center justify-center gap-2">
-          {downloading ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />} PDF
+          {downloading ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />} Download PDF
         </button>
         <button type="button" onClick={() => window.print()} className="flex-[1.3] bg-blue-600 hover:bg-blue-700 text-white font-black py-3.5 rounded-2xl shadow-[0_15px_40px_rgba(37,99,235,0.4)] transition-all active:scale-95 flex items-center justify-center gap-2">
           <Printer size={18} /> Cetak

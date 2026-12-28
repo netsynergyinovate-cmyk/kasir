@@ -25,13 +25,25 @@ export function parseOptionListHtml(html) {
 // Field form KAsir -> field asli form Runsnet (pac_*). branchCode dikunci ke cabang yang didukung
 // (lihat SUPPORTED_BRANCHES); pac_code sengaja selalu dikosongkan supaya Runsnet generate otomatis
 // (sesuai petunjuk "biarkan kosong untuk autocode" di form aslinya).
+// Tanggal isolir pascabayar: 1-31, bawaan tanggal yang sama dengan Tanggal SPK.
+export function isolirDayFromSpk(tanggalSpk) {
+  const day = Number(String(tanggalSpk || '').slice(8, 10));
+  return day >= 1 && day <= 31 ? String(day) : String(new Date().getDate());
+}
+export function clampIsolirDay(value, tanggalSpk) {
+  const day = Number(value);
+  return day >= 1 && day <= 31 ? String(day) : isolirDayFromSpk(tanggalSpk);
+}
+
 export function buildCustomerPayload(form) {
   return {
     pac_code: '',
-    pac_jenis: form.jenis || 'pppoe',
+    // Jenis terkunci PPPoE saja dan PPPoE dibuat/dikirim RunsNet: pac_user/pac_secr selalu kosong,
+    // dibaca balik asli dari RunsNet sesudah terkirim (bukan ditebak dari konvensi).
+    pac_jenis: 'pppoe',
     pac_nama: (form.nama || '').trim(),
-    pac_user: (form.username || '').trim(),
-    pac_secr: (form.secret || '').trim(),
+    pac_user: '',
+    pac_secr: '',
     pac_nik: (form.nik || '').trim(),
     pac_npwp: (form.npwp || '').trim(),
     pac_kontak: sanitizePhoneForRunsnet(form.kontak),
@@ -41,21 +53,22 @@ export function buildCustomerPayload(form) {
     pac_alamat: (form.alamat || '').trim(),
     pac_maps: (form.titikKoordinat || '').trim(),
     pac_agent: (form.agent || '').trim(),
-    pac_type: form.jenisTagihan || 'Prepaid',
+    pac_type: 'Postpaid', // selalu pascabayar, Prepaid dihapus
     pac_service: form.profileValue || '',
     pac_biaya: String(form.biayaBulanan ?? 0),
     pac_installasi: String(form.biayaInstalasi ?? 0),
     pac_spk: form.tanggalSpk || new Date().toISOString().slice(0, 10),
-    pac_expired: form.jenisTagihan === 'Postpaid' ? (form.tanggalIsolir || '20') : (form.tanggalIsolir || new Date().toISOString().slice(0, 10)),
+    pac_expired: clampIsolirDay(form.tanggalIsolir, form.tanggalSpk),
   };
 }
 
 // Baris tabel customers KAsir untuk pelanggan yang baru didaftarkan ke Runsnet, supaya isian form (HP, alamat,
 // titik, paket, harga, jatuh tempo) langsung ada di Kasir, tidak menunggu sinkron Runsnet yang cuma membawa
 // nama/paket/status. custId null (Customer ID belum ketemu) -> id sementara, custid diisi saat disamakan nanti.
-export function buildKasirCustomer(form, { custId, packageName, coord }) {
-  const username = (form.username || '').trim() || (custId ? `${custId}@runsnet.id` : '');
-  const isolir = String(form.tanggalIsolir || '');
+export function buildKasirCustomer(form, { custId, packageName, coord, pppoeUsername }) {
+  // PPPoE asli hasil baca balik RunsNet; kosong bila belum terbaca (jangan menebak konvensi).
+  const username = (pppoeUsername || '').trim();
+  const isolir = clampIsolirDay(form.tanggalIsolir, form.tanggalSpk);
   return {
     id: custId || `CUST-${Date.now()}`,
     custid: custId || null,
@@ -68,7 +81,7 @@ export function buildKasirCustomer(form, { custId, packageName, coord }) {
     lng: coord ? Number(coord.lng) : null,
     package: packageName || null,
     price: Number(form.biayaBulanan) || null,
-    due_date: Number(isolir.length > 2 ? isolir.slice(8, 10) : isolir) || null,
+    due_date: Number(isolir) || null,
     status: 'aktif',
     source: 'Runsnet',
     last_synced: new Date().toISOString(),
@@ -91,6 +104,8 @@ export function validateStepFields(step, form) {
   } else if (step === 3) {
     if (!form.profileValue) errors.push('Paket (Profile) wajib dipilih.');
     if (!(Number(form.biayaBulanan) > 0)) errors.push('Biaya Bulanan wajib lebih dari Rp 0 (cek harga paket, jangan kirim dengan Rp 0).');
+    if (!form.merekOnt) errors.push('Merek ONT yang digunakan wajib dipilih.');
+    if (form.merekOnt === 'lainnya' && !form.merekOntLainnya?.trim()) errors.push('Merek ONT lainnya wajib diisi manual.');
   }
   return errors;
 }

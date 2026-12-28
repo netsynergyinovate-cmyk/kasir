@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useSearchParamSync } from '../hooks/useSearchParamSync';
 import {
   Building2, FileText, Receipt, Layers, Plus, Trash2, Pencil, Eye, Search, X,
-  Wallet, ListChecks, AlertCircle, TrendingUp, Home, Wifi, CalendarClock, ChevronRight,
+  Wallet, ListChecks, AlertCircle, TrendingUp, Home, Wifi, CalendarClock, ChevronRight, Download,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import InstansiClientForm from '../components/InstansiClientForm';
@@ -178,9 +178,10 @@ const Instansi = ({ session }) => {
     else { notifySaved('Berhasil dihapus'); loadAll(); }
   };
 
-  const openPreview = (invoice) => {
+  const openPreview = (invoice, autoDownload = false) => {
     const client = invoice.client;
     setPreviewItem({
+      autoDownload,
       invoiceData: {
         institutionName: client?.institution_name,
         clientId: client?.client_code,
@@ -285,6 +286,7 @@ const Instansi = ({ session }) => {
           </span>
           <div className="flex gap-1.5">
             <button type="button" aria-label="Lihat dokumen" onClick={() => openPreview(inv)} className="p-1.5 bg-blue-50 text-blue-600 rounded-lg"><Eye size={13} /></button>
+            <button type="button" aria-label="Download PDF invoice" title="Download PDF" onClick={() => openPreview(inv, true)} className="flex items-center gap-1 px-2 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-black active:scale-95"><Download size={13} /> PDF</button>
             {canDelete && <button type="button" aria-label="Hapus dokumen" onClick={() => handleDeleteInvoice(inv)} className="p-1.5 bg-red-50 text-red-500 rounded-lg"><Trash2 size={13} /></button>}
           </div>
         </div>
@@ -530,6 +532,7 @@ const Instansi = ({ session }) => {
           lineItems={previewItem.lineItems}
           subtotal={previewItem.subtotal}
           profile={profile}
+          autoDownload={previewItem.autoDownload}
           onClose={() => setPreviewItem(null)}
         />
       )}

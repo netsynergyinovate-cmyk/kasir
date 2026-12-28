@@ -25,22 +25,38 @@ export async function buildInvoicePdf(containerEl) {
   return pdf;
 }
 
-const safeFilename = (text) => (text || 'invoice').replace(/[/\\?%*:|"<>\s]/g, '_');
+const MONTHS_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const safePart = (text, fallback) => String(text || fallback).trim().replace(/[/\\?%*:|"<>]+/g, '-').replace(/\s+/g, '-') || fallback;
 
-export async function downloadInvoicePdf(containerEl, invoiceNumber, institutionName) {
-  const pdf = await buildInvoicePdf(containerEl);
-  pdf.save(`${safeFilename(invoiceNumber)}_${safeFilename(institutionName)}.pdf`);
+// Nama file PDF final perintah pengguna: Bulan-NamaPelanggan-ID-NomorInvoice.pdf
+// contoh: Desember-Puskesmas-Tunggal-Jaya-1706001-INV-001.pdf
+export function invoicePdfFilename({ issuedDate, month, name, institutionName, customerName, id, clientId, invoiceNumber } = {}) {
+  const monthName = typeof month === 'string' && month
+    ? month
+    : MONTHS_ID[(Number(month) >= 1 && Number(month) <= 12 ? Number(month) - 1 : new Date(issuedDate || Date.now()).getMonth())] || 'Bulan';
+  return [
+    safePart(monthName, 'Bulan'),
+    safePart(name || institutionName || customerName, 'Pelanggan'),
+    safePart(id || clientId, 'ID'),
+    safePart(invoiceNumber, 'NomorInvoice'),
+  ].join('-') + '.pdf';
 }
 
-// items: [{ el, invoiceNumber, institutionName }] — satu elemen render per invoice (dari container
-// off-screen yang me-render semua invoice batch sekaligus).
+export async function downloadInvoicePdf(containerEl, meta) {
+  const pdf = await buildInvoicePdf(containerEl);
+  pdf.save(invoicePdfFilename(meta));
+  return invoicePdfFilename(meta);
+}
+
+// items: [{ el, issuedDate, institutionName, clientId, invoiceNumber }] — satu elemen render per
+// invoice (dari container off-screen yang me-render semua invoice batch sekaligus).
 export async function downloadInvoicesZip(items, onProgress) {
   const zip = new JSZip();
   for (let i = 0; i < items.length; i++) {
-    const { el, invoiceNumber, institutionName } = items[i];
+    const { el, institutionName } = items[i];
     onProgress?.(i + 1, items.length, institutionName);
     const pdf = await buildInvoicePdf(el);
-    zip.file(`${safeFilename(invoiceNumber)}_${safeFilename(institutionName)}.pdf`, pdf.output('blob'));
+    zip.file(invoicePdfFilename(items[i]), pdf.output('blob'));
   }
   const zipBlob = await zip.generateAsync({ type: 'blob' });
   const link = document.createElement('a');

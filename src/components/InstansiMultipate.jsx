@@ -101,6 +101,8 @@ const InstansiMultipate = ({ clients, profile, internetPackages, existingInvoice
         el: elRefs.current[inv.id],
         invoiceNumber: inv.invoice_number,
         institutionName: inv.client.institution_name,
+        clientId: inv.client.client_code,
+        issuedDate: inv.issued_date,
       })).filter((it) => it.el);
       // jsPDF/JSZip/html-to-image (~400 KB) baru diunduh saat dipakai, bukan saat halaman dibuka.
       const { downloadInvoicesZip } = await import('../utils/instansiPdfExport');

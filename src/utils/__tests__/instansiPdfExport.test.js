@@ -39,3 +39,12 @@ describe('buildInvoicePdf', () => {
     expect(h2).toBeCloseTo(297 * 1.5, 0);
   });
 });
+
+const { invoicePdfFilename } = await import('../instansiPdfExport');
+describe('invoicePdfFilename', () => {
+  it('Bulan-NamaPelanggan-ID-NomorInvoice.pdf', () => {
+    expect(invoicePdfFilename({
+      issuedDate: '2026-12-28', institutionName: 'Puskesmas Tunggal Jaya', clientId: '1706001', invoiceNumber: 'INV-001/NSI/2026',
+    })).toBe('Desember-Puskesmas-Tunggal-Jaya-1706001-INV-001-NSI-2026.pdf');
+  });
+});

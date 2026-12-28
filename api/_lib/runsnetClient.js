@@ -820,3 +820,45 @@ export async function terminateRunsnetCustomer(session, custid) {
     after,
   };
 }
+
+// --- Work Order (WO) Runsnet: inspect READ-ONLY ---
+// Endpoint/modal WO belum terpetakan di repo ini. Fungsi ini hanya membaca tombol aksi baris
+// pelanggan + petunjuk kata WO/work order di halaman Pelanggan (nilai terenkripsi disamarkan),
+// TIDAK mengeksekusi WO apa pun dan tidak menebak endpoint. Hasilnya dipakai memetakan jalur
+// resmi penyelesaian WO sebelum checker MikroTik boleh menyelesaikannya otomatis.
+export async function inspectRunsnetWorkOrder(session, custid) {
+  const rawRows = await searchCustomerRows(session, custid);
+  const parsedRows = rawRows.map(parsePelangganRow).filter(Boolean);
+  const row = parsedRows.find((c) => c.custid === custid) || null;
+  if (!row) return { found: false, custid };
+  const rawRow = rawRows[parsedRows.indexOf(row)];
+  const listUrl = new URL(`${getBaseUrl()}/view/index.php`);
+  listUrl.searchParams.set(session.menu.menuKeyParam, session.menu.customersMenuValue);
+  let page;
+  try {
+    const response = await fetch(listUrl, { headers: { Cookie: session.cookie } });
+    const rawHtml = await response.text();
+    const html = rawHtml + [...rawHtml.matchAll(/data:text\/javascript;charset=utf-8;base64,([A-Za-z0-9+/=]+)/g)]
+      .map((s) => Buffer.from(s[1], 'base64').toString('utf8')).join('\n');
+    const hints = [];
+    for (const m of html.matchAll(/work\s*order|\bWO\b|pekerjaan|tiket|ticket/gi)) {
+      const snippet = redactRunsnetSecrets(html.slice(Math.max(0, m.index - 220), m.index + 380));
+      if (snippet && !hints.includes(snippet)) hints.push(snippet);
+      if (hints.length >= 8) break;
+    }
+    const functions = [...new Set([...html.matchAll(/function\s+([A-Za-z_$][\w$]*(?:work|order|tiket|ticket)[\w$]*)\s*\(/gi)].map((m) => m[1]))];
+    page = { functions, hints };
+  } catch (err) {
+    page = { functions: [], hints: [], error: err.message };
+  }
+  return {
+    found: true,
+    custid: row.custid,
+    name: row.name,
+    runsnetStatus: row.runsnetStatus,
+    actionButtons: actionButtons(rawRow),
+    page,
+    woEndpointMapped: false,
+    note: 'Inspect read-only: WO tidak dieksekusi. Endpoint WO Runsnet belum terpetakan; jangan selesaikan WO otomatis sebelum jalur resminya terbukti dari hasil inspect ini.',
+  };
+}

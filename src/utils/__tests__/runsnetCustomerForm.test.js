@@ -55,7 +55,7 @@ describe('buildCustomerPayload', () => {
       clusterValue: '',
       alamat: 'Jl. Merdeka No.1',
       agent: 'Ahmad',
-      jenisTagihan: 'Prepaid',
+      jenisTagihan: 'Prepaid', username: 'diisi-manual', secret: 'rahasia', merekOnt: 'cdata-fd511gw',
       profileValue: 'SRID000000000240005',
       biayaBulanan: 200000,
       biayaInstalasi: 300000,
@@ -69,7 +69,9 @@ describe('buildCustomerPayload', () => {
       pac_kota: '1706',
       pac_alamat: 'Jl. Merdeka No.1',
       pac_agent: 'Ahmad',
-      pac_type: 'Prepaid',
+      pac_type: 'Postpaid',
+      pac_user: '',
+      pac_secr: '',
       pac_service: 'SRID000000000240005',
       pac_biaya: '200000',
       pac_installasi: '300000',
@@ -77,14 +79,10 @@ describe('buildCustomerPayload', () => {
     });
   });
 
-  it('uses a day-of-month string for pac_expired on Postpaid, defaulting to 20', () => {
-    const payload = buildCustomerPayload({ jenisTagihan: 'Postpaid' });
-    expect(payload.pac_expired).toBe('20');
-  });
-
-  it('uses a date for pac_expired on Prepaid', () => {
-    const payload = buildCustomerPayload({ jenisTagihan: 'Prepaid', tanggalIsolir: '2026-10-01' });
-    expect(payload.pac_expired).toBe('2026-10-01');
+  it('tanggal isolir otomatis sama dengan tanggal SPK, pilihan 1-31', () => {
+    expect(buildCustomerPayload({ tanggalSpk: '2026-12-28' }).pac_expired).toBe('28');
+    expect(buildCustomerPayload({ tanggalSpk: '2026-12-31', tanggalIsolir: '31' }).pac_expired).toBe('31');
+    expect(buildCustomerPayload({ tanggalSpk: '2026-12-28', tanggalIsolir: '99' }).pac_expired).toBe('28');
   });
 });
 
@@ -97,18 +95,19 @@ describe('validateCustomerForm', () => {
       'Alamat wajib diisi.',
       'Paket (Profile) wajib dipilih.',
       'Biaya Bulanan wajib lebih dari Rp 0 (cek harga paket, jangan kirim dengan Rp 0).',
+      'Merek ONT yang digunakan wajib dipilih.',
     ]);
   });
 
   it('returns no errors when all required fields are filled', () => {
     expect(validateCustomerForm({
-      nama: 'Budi', kontak: '0812', branchCode: '1706', alamat: 'Jl. A', profileValue: 'SRID1', biayaBulanan: 200000,
+      nama: 'Budi', kontak: '0812', branchCode: '1706', alamat: 'Jl. A', profileValue: 'SRID1', biayaBulanan: 200000, merekOnt: 'zte-f609',
     })).toEqual([]);
   });
 
   it('rejects a Biaya Bulanan of 0 even when every other field is filled', () => {
     expect(validateCustomerForm({
-      nama: 'Budi', kontak: '0812', branchCode: '1706', alamat: 'Jl. A', profileValue: 'SRID1', biayaBulanan: 0,
+      nama: 'Budi', kontak: '0812', branchCode: '1706', alamat: 'Jl. A', profileValue: 'SRID1', biayaBulanan: 0, merekOnt: 'zte-f609',
     })).toEqual(['Biaya Bulanan wajib lebih dari Rp 0 (cek harga paket, jangan kirim dengan Rp 0).']);
   });
 });
@@ -142,11 +141,15 @@ describe('validateStepFields', () => {
     expect(validateStepFields(3, {})).toEqual([
       'Paket (Profile) wajib dipilih.',
       'Biaya Bulanan wajib lebih dari Rp 0 (cek harga paket, jangan kirim dengan Rp 0).',
+      'Merek ONT yang digunakan wajib dipilih.',
     ]);
-    expect(validateStepFields(3, { profileValue: 'SRID1', biayaBulanan: 0 })).toEqual([
+    expect(validateStepFields(3, { profileValue: 'SRID1', biayaBulanan: 0, merekOnt: 'hsgq-x130w' })).toEqual([
       'Biaya Bulanan wajib lebih dari Rp 0 (cek harga paket, jangan kirim dengan Rp 0).',
     ]);
-    expect(validateStepFields(3, { profileValue: 'SRID1', biayaBulanan: 200000 })).toEqual([]);
+    expect(validateStepFields(3, { profileValue: 'SRID1', biayaBulanan: 200000, merekOnt: 'lainnya' })).toEqual([
+      'Merek ONT lainnya wajib diisi manual.',
+    ]);
+    expect(validateStepFields(3, { profileValue: 'SRID1', biayaBulanan: 200000, merekOnt: 'cdata-fd511gw' })).toEqual([]);
   });
 
   it('step 4 has no extra required fields (Username/Secret are optional)', () => {
@@ -156,16 +159,16 @@ describe('validateStepFields', () => {
 
 describe('buildKasirCustomer', () => {
   it('membawa isian form lengkap ke baris customers Kasir', () => {
-    const form = { nama: ' Budi ', kontak: '0812-3456', alamat: 'Jl. A', username: '', biayaBulanan: 150000, tanggalIsolir: '2026-12-15', jenisTagihan: 'Prepaid' };
-    expect(buildKasirCustomer(form, { custId: '1706001', packageName: 'HOME 15', coord: { lat: -2.5, lng: 101.1 } })).toMatchObject({
+    const form = { nama: ' Budi ', kontak: '0812-3456', alamat: 'Jl. A', biayaBulanan: 150000, tanggalSpk: '2026-12-15', tanggalIsolir: '15' };
+    expect(buildKasirCustomer(form, { custId: '1706001', packageName: 'HOME 15', coord: { lat: -2.5, lng: 101.1 }, pppoeUsername: '1706001@runsnet.id' })).toMatchObject({
       id: '1706001', custid: '1706001', customer_id: '1706001', pppoe_id: '1706001@runsnet.id', name: 'Budi', phone: '628123456',
       address: 'Jl. A', lat: -2.5, lng: 101.1, package: 'HOME 15', price: 150000, due_date: 15, status: 'aktif', source: 'Runsnet',
     });
   });
 
   it('tanpa Customer ID: id sementara, custid kosong; postpaid jatuh tempo = tanggal', () => {
-    const row = buildKasirCustomer({ nama: 'A', kontak: '08', tanggalIsolir: '20', biayaBulanan: 0 }, { custId: null });
-    expect(row.id).toMatch(/^CUST-/);
-    expect(row).toMatchObject({ custid: null, pppoe_id: null, lat: null, due_date: 20, price: null });
+    const row = buildKasirCustomer({ nama: 'A', kontak: '08', tanggalSpk: '2026-12-20', tanggalIsolir: '20', biayaBulanan: 0 }, { custId: '1706002' });
+    expect(row.id).toBe('1706002');
+    expect(row).toMatchObject({ custid: '1706002', pppoe_id: null, lat: null, due_date: 20, price: null }); // PPPoE belum terbaca = kosong, tidak ditebak
   });
 });

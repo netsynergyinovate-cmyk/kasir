@@ -4,7 +4,7 @@ import { getServiceClient } from './supabaseAdmin.js';
 import { loadWaConfig, isWaConfigured, sendWaMessage, nocBaseUrl } from './nocWhatsappClient.js';
 import { planAdminReminders, buildAdminIsolirMessage, adminWaPhone, isolirSincePatches } from '../../src/utils/isolirReminder.js';
 import { syncPayment } from './paymentSync.js';
-import { getRunsnetSession, inspectRunsnetTerminate, terminateRunsnetCustomer, isRunsnetConfigured } from './runsnetClient.js';
+import { getRunsnetSession, inspectRunsnetTerminate, terminateRunsnetCustomer, isRunsnetConfigured, inspectRunsnetWorkOrder } from './runsnetClient.js';
 
 // API penuh Kasir untuk Muse: perintah pengguna ke Muse diteruskan ke sini.
 // Auth: header x-muse-secret / Authorization Bearer. Nilai secret tidak ada di repo;
@@ -548,6 +548,47 @@ export async function handleMuseAction(req, res, parsedBody) {
       const sent=await sendWaMessage(config,{number:phone,receipt});
       await db.from('whatsapp_logs').insert({phone_number:phone,message:`Bukti pembayaran ${tx.customer_name} ${tx.invoice_number||tx.id}`,kind:'invoice',status:sent.ok?'success':'failed',response_detail:JSON.stringify(sent.body??null).slice(0,500),sender_name:'Muse (kirim ulang)'});
       return res.status(sent.ok?200:502).json({ok:sent.ok,status:sent.status,body:sent.body,transaction:tx,phoneTail:phone.slice(-4)});
+    }
+
+    // WO pelanggan baru: checker VPS selalu-on membaca PPPoE aktif MikroTik (WireGuard), lalu
+    // memanggil dua action ini. wo-pending = daftar riwayat yang WO-nya masih menunggu;
+    // wo-pppoe-active = catat PPPoE aktif persis username-nya (anti-dobel: hanya baris yang
+    // masih menunggu yang diubah, jam aktif pertama tidak ditimpa). WO RunsNet TIDAK diklaim
+    // selesai di sini karena endpoint WO RunsNet belum terpetakan (lihat wo-inspect read-only);
+    // wo_status baru 'selesai' sesudah penyelesaian RunsNet terverifikasi.
+    if (action === 'wo-pending') {
+      const { data, error } = await db.from('customer_registrations')
+        .select('id,custid,customer_name,pppoe_username,wo_status,pppoe_mikrotik_status,created_at')
+        .eq('wo_status', 'menunggu').not('pppoe_username', 'is', null)
+        .order('created_at', { ascending: true }).limit(100);
+      if (error) return res.json({ ok: false, error: error.message, hint: 'Tabel customer_registrations belum ada? Jalankan supabase_customer_registrations.sql.' });
+      return res.json({ ok: true, pending: data || [] });
+    }
+    if (action === 'wo-pppoe-active') {
+      const username = String(body.pppoeUsername || '').trim();
+      if (!username) return res.status(422).json({ ok: false, error: 'pppoeUsername wajib' });
+      const activeAt = body.activeAt && !Number.isNaN(Date.parse(body.activeAt)) ? new Date(body.activeAt).toISOString() : new Date().toISOString();
+      const { data: rows, error } = await db.from('customer_registrations')
+        .select('id,custid,customer_name,pppoe_mikrotik_status,pppoe_active_at,wo_status')
+        .eq('pppoe_username', username).limit(2);
+      if (error) return res.json({ ok: false, error: error.message });
+      if (!rows?.length) return res.status(404).json({ ok: false, error: 'PPPoE tidak ada di riwayat pelanggan baru', pppoeUsername: username });
+      if (rows.length > 1) return res.status(409).json({ ok: false, error: 'PPPoE ambigu di riwayat, tidak diubah', pppoeUsername: username });
+      const row = rows[0];
+      if (row.pppoe_mikrotik_status === 'aktif') return res.json({ ok: true, alreadyActive: true, registration: row });
+      const { data: updated, error: upErr } = await db.from('customer_registrations')
+        .update({ pppoe_mikrotik_status: 'aktif', pppoe_active_at: activeAt, wo_note: 'PPPoE aktif di MikroTik; WO RunsNet menunggu endpoint terpetakan.' })
+        .eq('id', row.id).neq('pppoe_mikrotik_status', 'aktif')
+        .select('id,custid,customer_name,pppoe_mikrotik_status,pppoe_active_at,wo_status').single();
+      if (upErr) return res.json({ ok: false, error: upErr.message });
+      return res.json({ ok: true, registration: updated, woRunsnet: 'belum_diselesaikan_endpoint_belum_terpetakan' });
+    }
+    if (action === 'wo-inspect') {
+      const custid = String(body.custid || '').trim();
+      if (!custid) return res.status(422).json({ ok: false, error: 'custid wajib' });
+      if (!isRunsnetConfigured()) return res.status(503).json({ ok: false, error: 'RunsNet belum dikonfigurasi' });
+      const session = await getRunsnetSession(db);
+      return res.json({ ok: true, ...(await inspectRunsnetWorkOrder(session, custid)) });
     }
 
     return res.status(422).json({ ok: false, error: `action tidak dikenal: ${action}` });
