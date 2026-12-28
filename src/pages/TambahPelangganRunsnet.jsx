@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { UserPlus, Send, Loader2, CheckCircle2, XCircle, ArrowLeft, ArrowRight, Copy, Check, Router, Search, X, ExternalLink } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { validateCustomerForm, validateStepFields, SUPPORTED_BRANCHES, buildKasirCustomer, isolirDayFromSpk } from '../utils/runsnetCustomerForm';
+import { validateCustomerForm, validateStepFields, SUPPORTED_BRANCHES, buildKasirCustomer, isolirDayFromSpk, normalizeKontakInput, kontakDisplaySuffix } from '../utils/runsnetCustomerForm';
 import { ONT_OPTIONS, ONT_GUIDES, ontLabel } from '../utils/ontGuide';
 import { notifySaved } from '../utils/savedToast';
 import LocationPicker from '../components/LocationPicker';
@@ -474,17 +474,14 @@ const TambahPelangganRunsnet = ({ session, onSaved }) => {
               <div>
                 <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1 ml-1">Kontak *</label>
                 <div className={`flex items-center border rounded-xl overflow-hidden ${touched.kontak && !form.kontak.trim() ? 'border-red-400 bg-red-50' : 'border-gray-200 bg-gray-50'}`}>
-                  <span className="px-2.5 py-3 text-xs font-bold text-gray-500 bg-gray-100 border-r border-gray-200 shrink-0">628</span>
+                  <span className="px-2.5 py-3 text-xs font-bold text-gray-500 bg-gray-100 border-r border-gray-200 shrink-0">+62</span>
                   <input
-                    value={form.kontak.replace(/^628/, '')}
-                    onChange={(e) => {
-                      const digits = e.target.value.replace(/[^0-9]/g, '');
-                      setForm((f) => ({ ...f, kontak: digits ? `628${digits}` : '' }));
-                    }}
+                    value={kontakDisplaySuffix(form.kontak)}
+                    onChange={(e) => setForm((f) => ({ ...f, kontak: normalizeKontakInput(e.target.value) }))}
                     onBlur={markTouched('kontak')}
                     type="tel"
                     inputMode="numeric"
-                    placeholder="12xxxxxxxx"
+                    placeholder="812xxxxxxxx"
                     className="flex-1 min-w-0 p-3 bg-transparent outline-none text-xs"
                   />
                 </div>

@@ -172,3 +172,13 @@ describe('buildKasirCustomer', () => {
     expect(row).toMatchObject({ custid: '1706002', pppoe_id: null, lat: null, due_date: 20, price: null }); // PPPoE belum terbaca = kosong, tidak ditebak
   });
 });
+
+const { normalizeKontakInput } = await import('../runsnetCustomerForm');
+describe('normalizeKontakInput (+62 tetap di field)', () => {
+  it('812, 0812, 62812, +62812 semua jadi 62812 tanpa dobel', () => {
+    for (const input of ['81234567890', '081234567890', '6281234567890', '+6281234567890', '+62 812-3456-7890']) {
+      expect(normalizeKontakInput(input)).toBe('6281234567890');
+    }
+    expect(normalizeKontakInput('')).toBe('');
+  });
+});

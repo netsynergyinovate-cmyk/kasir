@@ -3,6 +3,16 @@
 // bukan tebakan — lihat api/_lib/runsnetClient.js untuk pemanggilan sungguhannya).
 
 // Nomor kontak Indonesia: 628xxxxxxxxxx (tanpa -, spasi, +), sesuai instruksi di form Runsnet sendiri.
+// Field kontak: awalan +62 sudah tertulis tetap, pengguna menulis nomor sesudahnya (8...).
+// Ketikan 812..., 0812..., 62812..., +62812... semua dinormalisasi satu format 628... tanpa dobel.
+export function normalizeKontakInput(text) {
+  let digits = String(text || '').replace(/[^0-9]/g, '');
+  if (digits.startsWith('62')) digits = digits.slice(2);
+  if (digits.startsWith('0')) digits = digits.slice(1);
+  return digits ? `62${digits}` : '';
+}
+export const kontakDisplaySuffix = (kontak) => String(kontak || '').replace(/^62/, '');
+
 export function sanitizePhoneForRunsnet(phone) {
   if (!phone) return '';
   let clean = String(phone).replace(/[^0-9]/g, '');

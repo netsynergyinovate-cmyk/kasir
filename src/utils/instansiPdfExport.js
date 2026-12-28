@@ -42,6 +42,24 @@ export function invoicePdfFilename({ issuedDate, month, name, institutionName, c
   ].join('-') + '.pdf';
 }
 
+// Nama ZIP final: NamaInstansi-RentangBulan-NamaInvoice-ID.zip
+// contoh: Contoh-Instansi-Juni-Desember-INV-CONTOH-001-CONTOH-001.zip
+export function invoiceZipFilename(items = []) {
+  const names = [...new Set(items.map((i) => i.institutionName || i.name).filter(Boolean))];
+  const ids = [...new Set(items.map((i) => i.clientId || i.id).filter(Boolean))];
+  const months = items.map((i) => new Date(i.issuedDate || Date.now()).getMonth()).filter((m) => m >= 0 && m <= 11);
+  const range = months.length
+    ? (Math.min(...months) === Math.max(...months) ? MONTHS_ID[Math.min(...months)] : `${MONTHS_ID[Math.min(...months)]}-${MONTHS_ID[Math.max(...months)]}`)
+    : 'Bulan';
+  const invoiceName = items.length === 1 ? items[0].invoiceNumber : 'Invoice';
+  return [
+    safePart(names.length === 1 ? names[0] : 'Semua-Instansi', 'Instansi'),
+    safePart(range, 'Bulan'),
+    safePart(invoiceName, 'Invoice'),
+    safePart(ids.length === 1 ? ids[0] : 'Semua-ID', 'ID'),
+  ].join('-') + '.zip';
+}
+
 export async function downloadInvoicePdf(containerEl, meta) {
   const pdf = await buildInvoicePdf(containerEl);
   pdf.save(invoicePdfFilename(meta));
@@ -61,9 +79,10 @@ export async function downloadInvoicesZip(items, onProgress) {
   const zipBlob = await zip.generateAsync({ type: 'blob' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(zipBlob);
-  link.download = `INVOICES_BATCH_${new Date().toISOString().slice(0, 10)}.zip`;
+  link.download = invoiceZipFilename(items);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(link.href);
+  return link.download;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useSearchParamSync } from '../hooks/useSearchParamSync';
 import {
@@ -10,6 +10,7 @@ import InstansiClientForm from '../components/InstansiClientForm';
 import InstansiInvoiceForm from '../components/InstansiInvoiceForm';
 import InstansiMultipate from '../components/InstansiMultipate';
 import InstansiPreviewModal from '../components/InstansiPreviewModal';
+import InstansiA4Preview from '../components/InstansiA4Preview';
 import {
   formatDateIndo, formatDateIndoShort, formatNumber, amountInWords, summarizeInvoices, filterInvoices, filterClients,
 } from '../utils/instansiInvoice';
@@ -106,6 +107,9 @@ const Instansi = ({ session }) => {
   const [showInvoiceForm, setShowInvoiceForm] = useState(false);
   const [showMultipate, setShowMultipate] = useState(false);
   const [previewItem, setPreviewItem] = useState(null);
+  const [zipItems, setZipItems] = useState(null);
+  const [zipDownloading, setZipDownloading] = useState(false);
+  const zipRefs = useRef({});
 
   const [clientSearch, setClientSearch] = useState('');
   const [clientStatusFilter, setClientStatusFilter] = useState('all');
@@ -204,6 +208,50 @@ const Instansi = ({ session }) => {
       ],
       subtotal: Number(invoice.amount),
     });
+  };
+
+  const previewPropsOf = (invoice) => {
+    const client = invoice.client;
+    return {
+      invoiceData: {
+        institutionName: client?.institution_name, clientId: client?.client_code,
+        servicePackage: client?.service_package || 'NSI Standard', email: client?.email, address: client?.address,
+        invoiceNumber: invoice.invoice_number, verificationToken: invoice.verification_token,
+        issuedDate: invoice.issued_date, dueDate: invoice.due_date, method: invoice.method,
+        status: invoice.status === 'paid' ? 'LUNAS' : 'PENDING', issuancePlace: invoice.issuance_place,
+        issuanceDate: invoice.issuance_date ? formatDateIndo(invoice.issuance_date) : '',
+        amountInWords: amountInWords(Number(invoice.amount)),
+      },
+      lineItems: [
+        { type: 'Layanan', description: `NETWORK ${client?.service_package || 'STANDARD'}`, price: Number(invoice.amount) },
+        { type: 'Bulan', description: `${MONTHS[new Date(invoice.issued_date).getMonth()]} (1 BULAN)`, price: 0 },
+      ],
+      subtotal: Number(invoice.amount),
+    };
+  };
+
+  const handleDownloadZip = async (list) => {
+    if (!list.length || zipDownloading) return;
+    setZipDownloading(true);
+    setZipItems(list);
+    // Tunggu render off-screen A4 selesai sebelum dirasterisasi jadi PDF per invoice di dalam ZIP.
+    await new Promise((r) => setTimeout(r, 800));
+    try {
+      const items = list.map((inv) => ({
+        el: zipRefs.current[inv.id],
+        invoiceNumber: inv.invoice_number,
+        institutionName: inv.client?.institution_name,
+        clientId: inv.client?.client_code,
+        issuedDate: inv.issued_date,
+      })).filter((it) => it.el);
+      const { downloadInvoicesZip } = await import('../utils/instansiPdfExport');
+      await downloadInvoicesZip(items);
+      notifySaved(`ZIP ${items.length} invoice terunduh`);
+    } catch (err) {
+      alert('Gagal membuat ZIP: ' + err.message);
+    }
+    setZipItems(null);
+    setZipDownloading(false);
   };
 
   const invoicesForKind = useMemo(() => invoices.filter((i) => i.kind === (tab === 'faktur' ? 'faktur' : 'invoice')), [invoices, tab]);
@@ -459,7 +507,13 @@ const Instansi = ({ session }) => {
             )}
           </div>
 
-          <SectionHead title={`Daftar ${docLabel}`} count={visibleInvoices.length} actionLabel={docLabel} onAction={() => setShowInvoiceForm(true)} disabled={clients.length === 0} />
+          <div className="flex items-center gap-2">
+            <div className="flex-1"><SectionHead title={`Daftar ${docLabel}`} count={visibleInvoices.length} actionLabel={docLabel} onAction={() => setShowInvoiceForm(true)} disabled={clients.length === 0} /></div>
+            <button type="button" onClick={() => handleDownloadZip(visibleInvoices)} disabled={!visibleInvoices.length || zipDownloading}
+              className="flex items-center gap-1 px-3 py-2 bg-emerald-600 disabled:opacity-50 text-white rounded-full text-[11px] font-black active:scale-95">
+              <Download size={13} /> {zipDownloading ? 'Membuat ZIP...' : 'Download ZIP'}
+            </button>
+          </div>
 
           {visibleInvoices.length === 0 ? (
             <EmptyState icon={tab === 'faktur' ? Receipt : FileText} text={invoicesForKind.length === 0 ? `Belum ada ${docLabel.toLowerCase()}.` : 'Tidak ada dokumen yang cocok dengan filter.'} />
@@ -524,6 +578,19 @@ const Instansi = ({ session }) => {
           onCreatedMany={() => loadAll()}
           onClose={() => setShowMultipate(false)}
         />
+      )}
+
+      {zipItems && (
+        <div className="fixed left-0 top-[300vh] pointer-events-none w-[210mm]" aria-hidden="true">
+          {zipItems.map((inv) => {
+            const props = previewPropsOf(inv);
+            return (
+              <div key={inv.id} ref={(el) => { zipRefs.current[inv.id] = el; }}>
+                <InstansiA4Preview invoiceData={props.invoiceData} lineItems={props.lineItems} subtotal={props.subtotal} profile={profile} />
+              </div>
+            );
+          })}
+        </div>
       )}
 
       {previewItem && (

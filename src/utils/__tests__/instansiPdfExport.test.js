@@ -48,3 +48,16 @@ describe('invoicePdfFilename', () => {
     })).toBe('Desember-Puskesmas-Tunggal-Jaya-1706001-INV-001-NSI-2026.pdf');
   });
 });
+
+const { invoiceZipFilename } = await import('../instansiPdfExport');
+describe('invoiceZipFilename', () => {
+  it('NamaInstansi-RentangBulan-NamaInvoice-ID.zip', () => {
+    expect(invoiceZipFilename([
+      { institutionName: 'Contoh Instansi', clientId: 'CONTOH-001', invoiceNumber: 'INV-006', issuedDate: '2026-06-01' },
+      { institutionName: 'Contoh Instansi', clientId: 'CONTOH-001', invoiceNumber: 'INV-012', issuedDate: '2026-12-01' },
+    ])).toBe('Contoh-Instansi-Juni-Desember-Invoice-CONTOH-001.zip');
+    expect(invoiceZipFilename([
+      { institutionName: 'Contoh Instansi', clientId: 'CONTOH-001', invoiceNumber: 'INV-CONTOH-001', issuedDate: '2026-12-28' },
+    ])).toBe('Contoh-Instansi-Desember-INV-CONTOH-001-CONTOH-001.zip');
+  });
+});
