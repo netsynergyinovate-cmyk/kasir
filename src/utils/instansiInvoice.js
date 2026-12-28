@@ -160,3 +160,36 @@ export function filterClients(clients, { status = 'all', search = '' } = {}) {
     return true;
   });
 }
+
+// Kelompokkan invoice per pelanggan/instansi untuk daftar dropdown: yang tampil pertama nama
+// instansi, klik nama membuka invoice-nya. Urut nama abjad, invoice di dalam kelompok urut
+// tanggal terbit terbaru dulu. Klien terhapus tetap satu kelompok sendiri.
+export function groupInvoicesByClient(invoices) {
+  const groups = new Map();
+  invoices.forEach((inv) => {
+    const name = inv.client?.institution_name || 'Klien terhapus';
+    const key = inv.client_id != null ? `client-${inv.client_id}` : `name-${name}`;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        clientId: inv.client_id ?? inv.client?.id ?? null,
+        name,
+        clientCode: inv.client?.client_code || '',
+        invoices: [],
+        pending: 0,
+        pendingAmount: 0,
+        totalAmount: 0,
+      });
+    }
+    const group = groups.get(key);
+    group.invoices.push(inv);
+    group.totalAmount += Number(inv.amount) || 0;
+    if (inv.status !== 'paid') {
+      group.pending += 1;
+      group.pendingAmount += Number(inv.amount) || 0;
+    }
+  });
+  const list = [...groups.values()];
+  list.forEach((group) => group.invoices.sort((a, b) => String(b.issued_date || '').localeCompare(String(a.issued_date || ''))));
+  return list.sort((a, b) => a.name.localeCompare(b.name, 'id'));
+}

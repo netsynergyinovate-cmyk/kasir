@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useSearchParamSync } from '../hooks/useSearchParamSync';
 import {
   Building2, FileText, Receipt, Layers, Plus, Trash2, Pencil, Eye, Search, X,
-  Wallet, ListChecks, AlertCircle, TrendingUp, Home, Wifi, CalendarClock, ChevronRight, Download,
+  Wallet, ListChecks, AlertCircle, TrendingUp, Home, Wifi, CalendarClock, ChevronRight, ChevronDown, Download,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import InstansiClientForm from '../components/InstansiClientForm';
@@ -12,7 +12,7 @@ import InstansiMultipate from '../components/InstansiMultipate';
 import InstansiPreviewModal from '../components/InstansiPreviewModal';
 import InstansiA4Preview from '../components/InstansiA4Preview';
 import {
-  formatDateIndo, formatDateIndoShort, formatNumber, amountInWords, summarizeInvoices, filterInvoices, filterClients,
+  formatDateIndo, formatDateIndoShort, formatNumber, amountInWords, summarizeInvoices, filterInvoices, filterClients, groupInvoicesByClient,
 } from '../utils/instansiInvoice';
 import { hasPermission } from '../utils/permissions';
 import { notifySaved } from '../utils/savedToast';
@@ -109,6 +109,7 @@ const Instansi = ({ session }) => {
   const [previewItem, setPreviewItem] = useState(null);
   const [zipItems, setZipItems] = useState(null);
   const [zipDownloading, setZipDownloading] = useState(false);
+  const [openGroups, setOpenGroups] = useState({});
   const zipRefs = useRef({});
 
   const [clientSearch, setClientSearch] = useState('');
@@ -264,6 +265,10 @@ const Instansi = ({ session }) => {
     search: invoiceSearch,
   }), [invoicesForKind, invoiceStatusFilter, invoiceClientFilter, invoiceMonthFilter, invoiceYearFilter, invoiceSearch]);
 
+  // Daftar invoice dikelompokkan per nama instansi: klik nama membuka dropdown invoice-nya.
+  const groupedInvoices = useMemo(() => groupInvoicesByClient(visibleInvoices), [visibleInvoices]);
+  const toggleGroup = (key) => setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+
   const clientStats = useMemo(() => ({
     total: clients.length,
     active: clients.filter((c) => c.status === 'active').length,
@@ -308,7 +313,7 @@ const Instansi = ({ session }) => {
     { icon: Layers, label: 'Massal', run: () => setTab('multipate') },
   ];
 
-  const renderInvoiceCard = (inv) => {
+  const renderInvoiceCard = (inv, hideName = false) => {
     const overdue = isOverdue(inv);
     const tone = inv.status === 'paid' ? 'paid' : overdue ? 'overdue' : 'pending';
     const badgeClass = { paid: 'bg-emerald-50 text-emerald-600', overdue: 'bg-red-50 text-red-600', pending: 'bg-amber-50 text-amber-600' }[tone];
@@ -317,7 +322,7 @@ const Instansi = ({ session }) => {
       <div key={inv.id} className="relative bg-white pl-4 pr-3 py-3 rounded-xl border border-gray-100 overflow-hidden flex items-center gap-3">
         <span className={`absolute left-0 top-0 bottom-0 w-1 ${stripeClass}`} />
         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openPreview(inv)}>
-          <p className="font-semibold text-gray-900 text-[13px] truncate">{inv.client?.institution_name || 'Klien terhapus'}</p>
+          <p className="font-semibold text-gray-900 text-[13px] truncate">{hideName ? `${MONTHS[new Date(inv.issued_date).getMonth()]} ${new Date(inv.issued_date).getFullYear()}` : (inv.client?.institution_name || 'Klien terhapus')}</p>
           <p className="font-mono text-[10px] text-gray-400 truncate">{inv.invoice_number}</p>
           <div className="flex items-center gap-2 mt-1">
             <p className="text-[13px] font-semibold text-gray-900">Rp {formatNumber(inv.amount)}</p>
@@ -342,6 +347,37 @@ const Instansi = ({ session }) => {
     );
   };
 
+
+  const renderInvoiceGroup = (group) => {
+    const open = Boolean(openGroups[group.key]);
+    return (
+      <div key={group.key} className="bg-white rounded-xl border border-gray-100 overflow-hidden">
+        <div className="flex items-center gap-2 p-3">
+          <button type="button" aria-expanded={open} onClick={() => toggleGroup(group.key)} className="min-w-0 flex-1 flex items-center gap-3 text-left active:scale-[0.99] transition-all">
+            <span className="w-9 h-9 shrink-0 rounded-lg bg-gray-900 text-white flex items-center justify-center font-semibold text-[11px]">{initialsOf(group.name)}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold text-gray-900 text-[13px] truncate">{group.name}</span>
+              <span className="block text-[11px] text-gray-500 truncate">
+                {group.invoices.length} {docLabel.toLowerCase()}
+                {group.pending > 0 ? ` · ${group.pending} pending · Rp ${formatNumber(group.pendingAmount)}` : ' · semua lunas'}
+              </span>
+            </span>
+            <ChevronDown size={16} className={`shrink-0 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+          </button>
+          <button type="button" onClick={() => handleDownloadZip(group.invoices)} disabled={zipDownloading}
+            aria-label={`Download ZIP ${docLabel.toLowerCase()} ${group.name}`} title="Download ZIP"
+            className="shrink-0 flex items-center gap-1 px-2.5 py-2 bg-emerald-600 disabled:opacity-50 text-white rounded-lg text-[10px] font-black active:scale-95">
+            <Download size={13} /> ZIP
+          </button>
+        </div>
+        {open && (
+          <div className="bg-gray-50 border-t border-gray-100 p-2.5 space-y-2">
+            {group.invoices.map((inv) => renderInvoiceCard(inv, true))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="p-4 pb-32 animate-in fade-in duration-300 web:p-6 web:pb-8 web:flex web:flex-col">
@@ -507,17 +543,12 @@ const Instansi = ({ session }) => {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex-1"><SectionHead title={`Daftar ${docLabel}`} count={visibleInvoices.length} actionLabel={docLabel} onAction={() => setShowInvoiceForm(true)} disabled={clients.length === 0} /></div>
-            <button type="button" onClick={() => handleDownloadZip(visibleInvoices)} disabled={!visibleInvoices.length || zipDownloading}
-              className="flex items-center gap-1 px-3 py-2 bg-emerald-600 disabled:opacity-50 text-white rounded-full text-[11px] font-black active:scale-95">
-              <Download size={13} /> {zipDownloading ? 'Membuat ZIP...' : 'Download ZIP'}
-            </button>
-          </div>
+          <SectionHead title={`Daftar ${docLabel} per Instansi`} count={`${groupedInvoices.length} instansi · ${visibleInvoices.length} ${docLabel.toLowerCase()}`} actionLabel={docLabel} onAction={() => setShowInvoiceForm(true)} disabled={clients.length === 0} />
+          <p className="text-[11px] text-gray-400">Klik nama instansi untuk membuka daftar {docLabel.toLowerCase()}-nya, lalu klik {docLabel.toLowerCase()} untuk detail atau download PDF. Tombol ZIP mengunduh semua {docLabel.toLowerCase()} instansi itu.</p>
 
           {visibleInvoices.length === 0 ? (
             <EmptyState icon={tab === 'faktur' ? Receipt : FileText} text={invoicesForKind.length === 0 ? `Belum ada ${docLabel.toLowerCase()}.` : 'Tidak ada dokumen yang cocok dengan filter.'} />
-          ) : <div className="space-y-3 web:space-y-0 web:grid web:grid-cols-2 web:gap-3">{visibleInvoices.map(renderInvoiceCard)}</div>}
+          ) : <div className="space-y-3 web:space-y-0 web:grid web:grid-cols-2 web:gap-3 web:items-start">{groupedInvoices.map(renderInvoiceGroup)}</div>}
         </div>
       )}
 

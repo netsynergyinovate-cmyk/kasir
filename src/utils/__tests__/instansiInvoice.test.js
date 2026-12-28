@@ -16,6 +16,7 @@ import {
   summarizeInvoices,
   filterInvoices,
   filterClients,
+  groupInvoicesByClient,
 } from '../instansiInvoice';
 
 describe('getRomanMonth', () => {
@@ -199,5 +200,23 @@ describe('filterClients', () => {
   it('searches by name or client code', () => {
     expect(filterClients(clients, { search: '1609' }).map((c) => c.id)).toEqual([1]);
     expect(filterClients(clients, { search: 'smp' }).map((c) => c.id)).toEqual([2]);
+  });
+});
+
+describe('groupInvoicesByClient', () => {
+  const invoice = (over) => ({ id: 1, status: 'pending', amount: 200000, client_id: 1, issued_date: '2026-12-01', client: { id: 1, institution_name: 'Contoh Instansi', client_code: 'CONTOH-001' }, ...over });
+  it('groups by institution name with pending totals, newest invoice first', () => {
+    const groups = groupInvoicesByClient([
+      invoice({ id: 1, issued_date: '2026-06-01', status: 'paid' }),
+      invoice({ id: 2, issued_date: '2026-12-01' }),
+      invoice({ id: 3, client_id: 2, client: { id: 2, institution_name: 'Alpha Contoh', client_code: 'A-1' }, amount: '150000' }),
+    ]);
+    expect(groups.map((g) => g.name)).toEqual(['Alpha Contoh', 'Contoh Instansi']);
+    expect(groups[1].invoices.map((i) => i.id)).toEqual([2, 1]);
+    expect(groups[1]).toMatchObject({ pending: 1, pendingAmount: 200000, totalAmount: 400000, clientCode: 'CONTOH-001' });
+  });
+  it('keeps deleted clients in their own group', () => {
+    const groups = groupInvoicesByClient([invoice({ client_id: null, client: null })]);
+    expect(groups[0].name).toBe('Klien terhapus');
   });
 });
