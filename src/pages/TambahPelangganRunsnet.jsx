@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase';
 import { validateCustomerForm, validateStepFields, SUPPORTED_BRANCHES, buildKasirCustomer, isolirDayFromSpk, normalizeKontakInput, kontakDisplaySuffix } from '../utils/runsnetCustomerForm';
 import { ONT_OPTIONS, ONT_GUIDES, ontLabel } from '../utils/ontGuide';
 import { notifySaved } from '../utils/savedToast';
+import { PROVISIONING_SYSTEMS, PROVISIONING_LABELS, PROVISIONING_STATUS_LABELS, normalizeProvisioning, initialProvisioning, provisioningSummary } from '../utils/provisioning';
 import LocationPicker from '../components/LocationPicker';
 import KtpScanner from '../components/KtpScanner';
 
@@ -123,14 +124,14 @@ const TambahPelangganRunsnet = ({ session, onSaved }) => {
       const { data, error } = await supabase.from('customer_registrations').select('*').order('created_at', { ascending: false }).limit(100);
       if (!error && data) { setRiwayat(data); setRiwayatNote(''); setRiwayatLoading(false); return; }
       // Tabel riwayat belum dibuat: jatuh ke pelanggan Kasir terbaru dari RunsNet, jangan kosong palsu.
-      const { data: custs } = await supabase.from('customers').select('id,custid,name,phone,address,package,price,pppoe_id,created_at,status')
+      const { data: custs } = await supabase.from('customers').select('id,custid,name,phone,address,package,price,pppoe_id,created_at,status,lat,lng')
         .eq('source', 'Runsnet').order('created_at', { ascending: false }).limit(50);
       setRiwayat((custs || []).map((c) => ({
         id: c.id, custid: c.custid, customer_name: c.name, phone: c.phone, address: c.address,
         package_name: c.package, price: c.price, ont_brand: null, created_by: null,
         runsnet_status: c.status, pppoe_username: c.pppoe_id, pppoe_password: null,
         pppoe_mikrotik_status: 'menunggu', pppoe_active_at: null, wo_status: 'menunggu',
-        wo_completed_at: null, created_at: c.created_at,
+        wo_completed_at: null, created_at: c.created_at, lat: c.lat ?? null, lng: c.lng ?? null, provisioning: null,
       })));
       setRiwayatNote('Tabel riwayat belum aktif di database; yang tampil pelanggan RunsNet terbaru. Jalankan supabase_customer_registrations.sql di Supabase supaya merek ONT, oleh siapa, dan status WO tercatat.');
     } catch {
@@ -236,7 +237,7 @@ const TambahPelangganRunsnet = ({ session, onSaved }) => {
         // Catat Riwayat Pelanggan Baru (anti-dobel: unique custid, upsert abaikan dobel).
         // Bila tabel belum dibuat, penambahan pelanggan tetap sukses; riwayat jatuh ke customers.
         try {
-          await supabase.from('customer_registrations').upsert({
+          const registration = {
             custid: custId,
             customer_name: form.nama.trim(),
             phone: form.kontak || null,
@@ -250,7 +251,24 @@ const TambahPelangganRunsnet = ({ session, onSaved }) => {
             pppoe_password: pppoePassword,
             pppoe_mikrotik_status: 'menunggu',
             wo_status: 'menunggu',
-          }, { onConflict: 'custid', ignoreDuplicates: true });
+          };
+          const withProvisioning = {
+            ...registration,
+            lat: coordValue ? Number(coordValue.lat) : null,
+            lng: coordValue ? Number(coordValue.lng) : null,
+            provisioning: initialProvisioning({ runsnetSelesai: Boolean(custId) }),
+            provisioning_attempts: 0,
+            provisioning_next_retry_at: null,
+            provisioning_done_at: null,
+          };
+          const { error: regError } = await supabase.from('customer_registrations')
+            .upsert(withProvisioning, { onConflict: 'custid', ignoreDuplicates: true });
+          if (regError) {
+            // Kolom provisioning belum dijalankan di Supabase: riwayat tetap
+            // tercatat tanpa kolom baru, otomatisasi menyusul sesudah SQL jalan.
+            await supabase.from('customer_registrations')
+              .upsert(registration, { onConflict: 'custid', ignoreDuplicates: true });
+          }
         } catch { /* tabel belum ada: jangan gagalkan layar sukses */ }
         if (!kasirError) { notifySaved('Pelanggan tersimpan di Runsnet & Kasir'); onSaved?.(); }
         setSuccessInfo({
@@ -337,6 +355,7 @@ const TambahPelangganRunsnet = ({ session, onSaved }) => {
                     <span className="block text-sm font-black text-gray-900 truncate">{r.customer_name}</span>
                     <span className="block text-[11px] text-gray-400">{fmtJam(r.created_at)}{r.created_by ? ` · oleh ${r.created_by}` : ''}</span>
                     <span className="block text-[11px] text-gray-500 truncate">{r.pppoe_username || 'PPPoE belum terbaca'} · {r.package_name || '—'}{r.ont_brand ? ` · ${r.ont_brand}` : ''}</span>
+                    <span className="block text-[11px] font-bold text-emerald-700">Otomatisasi {provisioningSummary(r.provisioning, r).done}/{provisioningSummary(r.provisioning, r).total} selesai · WO {PROVISIONING_STATUS_LABELS[provisioningSummary(r.provisioning, r).woStatus]}</span>
                   </div>
                   <span className={`shrink-0 text-[10px] font-black px-2 py-1 rounded-full ${r.wo_status === 'selesai' ? 'bg-emerald-50 text-emerald-700' : r.pppoe_mikrotik_status === 'aktif' ? 'bg-sky-50 text-sky-700' : 'bg-amber-50 text-amber-700'}`}>{woLabel(r)}</span>
                 </div>
@@ -831,6 +850,40 @@ const TambahPelangganRunsnet = ({ session, onSaved }) => {
                 <div><span className="block text-[10px] font-bold text-gray-400 uppercase">PPPoE di MikroTik</span><span className="font-bold text-gray-800">{detail.pppoe_mikrotik_status === 'aktif' ? `Aktif · ${fmtJam(detail.pppoe_active_at)}` : 'Menunggu aktif'}</span></div>
                 <div><span className="block text-[10px] font-bold text-gray-400 uppercase">WO RunsNet</span><span className="font-bold text-gray-800">{detail.wo_status === 'selesai' ? `Selesai · ${fmtJam(detail.wo_completed_at)}` : 'Menunggu'}</span></div>
               </div>
+            </div>
+            <div className="bg-white border border-gray-200 rounded-2xl p-4 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-black text-gray-900">Status Otomatisasi Pelanggan Baru</h4>
+                  <p className="text-[11px] text-gray-400">{detail.customer_name} · {provisioningSummary(detail.provisioning, detail).done}/{provisioningSummary(detail.provisioning, detail).total} sistem selesai. WO RunsNet ditampilkan terpisah dan tidak menghalangi otomatisasi lain.</p>
+                </div>
+                <span className={`shrink-0 text-[10px] font-black px-2 py-1 rounded-full ${provisioningSummary(detail.provisioning, detail).complete ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{provisioningSummary(detail.provisioning, detail).complete ? 'Otomatisasi tuntas' : 'Otomatisasi berjalan'}</span>
+              </div>
+              <div className="space-y-2">
+                {PROVISIONING_SYSTEMS.map((system) => {
+                  const entry = normalizeProvisioning(detail.provisioning, detail)[system];
+                  const badge = entry.status === 'selesai'
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : entry.status === 'gagal'
+                      ? 'bg-red-50 text-red-700'
+                      : entry.status === 'proses'
+                        ? 'bg-sky-50 text-sky-700'
+                        : 'bg-amber-50 text-amber-700';
+                  return (
+                    <div key={system} className="flex items-start justify-between gap-3 bg-gray-50 border border-gray-100 rounded-xl px-3 py-2">
+                      <div className="min-w-0">
+                        <span className="block text-xs font-black text-gray-800">{PROVISIONING_LABELS[system]}</span>
+                        {entry.note && <span className="block text-[11px] text-gray-500 break-words">{entry.note}</span>}
+                        {entry.updated_at && <span className="block text-[10px] text-gray-400">{fmtJam(entry.updated_at)}</span>}
+                      </div>
+                      <span className={`shrink-0 text-[10px] font-black px-2 py-1 rounded-full ${badge}`}>{PROVISIONING_STATUS_LABELS[entry.status]}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              {detail.provisioning_next_retry_at && !provisioningSummary(detail.provisioning, detail).complete && (
+                <p className="text-[11px] text-gray-400">Pemeriksaan otomatis berikut: {fmtJam(detail.provisioning_next_retry_at)}{detail.provisioning_attempts ? ` · sudah ${detail.provisioning_attempts} kali diperiksa` : ''}</p>
+              )}
             </div>
             <button type="button" onClick={() => setDetail(null)} className="w-full bg-emerald-600 text-white font-black py-3.5 rounded-2xl active:scale-95">Tutup</button>
           </div>

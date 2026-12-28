@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { getServiceClient } from './supabaseAdmin.js';
 import { loadWaConfig, isWaConfigured, sendWaMessage, nocBaseUrl } from './nocWhatsappClient.js';
 import { planAdminReminders, buildAdminIsolirMessage, adminWaPhone, isolirSincePatches } from '../../src/utils/isolirReminder.js';
+import { normalizeProvisioning, validateProvisioningUpdates, applyProvisioningUpdates, isProvisioningDue, provisioningSummary } from '../../src/utils/provisioning.js';
 import { syncPayment } from './paymentSync.js';
 import { getRunsnetSession, inspectRunsnetTerminate, terminateRunsnetCustomer, isRunsnetConfigured, inspectRunsnetWorkOrder } from './runsnetClient.js';
 
@@ -548,6 +549,127 @@ export async function handleMuseAction(req, res, parsedBody) {
       const sent=await sendWaMessage(config,{number:phone,receipt});
       await db.from('whatsapp_logs').insert({phone_number:phone,message:`Bukti pembayaran ${tx.customer_name} ${tx.invoice_number||tx.id}`,kind:'invoice',status:sent.ok?'success':'failed',response_detail:JSON.stringify(sent.body??null).slice(0,500),sender_name:'Muse (kirim ulang)'});
       return res.status(sent.ok?200:502).json({ok:sent.ok,status:sent.status,body:sent.body,transaction:tx,phoneTail:phone.slice(-4)});
+    }
+
+
+    // Otomatisasi permanen pelanggan baru (provisioning per sistem). Checker VPS
+    // scripts/provisioning menarik provisioning-pending, membuktikan tiap sistem
+    // (MikroTik/GenieACS/adapter OLT/bukti Kasir), lalu melapor satu batch
+    // provisioning-update per pelanggan per siklus. WO tidak menghalangi
+    // provisioning_done_at (endpoint WO RunsNet belum terpetakan); status WO
+    // tetap tampil. Password PPPoE tidak pernah ikut respons kedua action ini.
+    if (action === 'provisioning-pending') {
+      const limit = Math.min(Math.max(Number(body.limit) || 50, 1), 100);
+      const dueOnly = body.dueOnly !== false;
+      const cols = 'id,custid,customer_name,phone,package_name,ont_brand,runsnet_status,pppoe_username,pppoe_mikrotik_status,pppoe_active_at,wo_status,wo_completed_at,lat,lng,provisioning,provisioning_attempts,provisioning_next_retry_at,provisioning_done_at,created_at';
+      const now = new Date();
+      let pendingQuery = db.from('customer_registrations')
+        .select(cols).is('provisioning_done_at', null);
+      if (dueOnly) {
+        pendingQuery = pendingQuery.or(`provisioning_next_retry_at.is.null,provisioning_next_retry_at.lte.${now.toISOString()}`);
+      }
+      const { data, error } = await pendingQuery
+        .order('created_at', { ascending: true }).limit(200);
+      if (error) return res.status(503).json({ ok: false, error: error.message, hint: 'Jalankan supabase_customer_registrations.sql terbaru di Supabase (kolom provisioning).' });
+      const rows = (data || []).filter((r) => !dueOnly || isProvisioningDue(r, now)).slice(0, limit);
+
+      // Bukti Kasir untuk noc_peta + bot_wa: baris customers dengan custid persis.
+      const custids = [...new Set(rows.map((r) => r.custid).filter(Boolean))];
+      const evidenceByCustid = new Map();
+      if (custids.length) {
+        let { data: custs, error: custErr } = await db.from('customers')
+          .select('id,name,custid,phone,lat,lng,pppoe_id,noc_customer_id,noc_synced_at,status')
+          .in('custid', custids);
+        if (custErr) {
+          // Kolom NOC belum ada di customers: bukti dasar tetap dibaca,
+          // noc_peta akan menunggu bukti sinkron, bukan mengarang selesai.
+          ({ data: custs, error: custErr } = await db.from('customers')
+            .select('id,name,custid,phone,lat,lng,pppoe_id,status')
+            .in('custid', custids));
+        }
+        if (!custErr) {
+          for (const c of custs || []) {
+            const list = evidenceByCustid.get(String(c.custid)) || [];
+            list.push(c);
+            evidenceByCustid.set(String(c.custid), list);
+          }
+        }
+      }
+      const tail = (v) => String(v || '').replace(/[^0-9]/g, '').slice(-4) || null;
+      const pending = rows.map((r) => {
+        const matches = r.custid ? (evidenceByCustid.get(String(r.custid)) || []) : [];
+        const cust = matches.length === 1 ? matches[0] : null;
+        return {
+          id: r.id, custid: r.custid, customer_name: r.customer_name,
+          phone_tail: tail(r.phone), package_name: r.package_name, ont_brand: r.ont_brand,
+          runsnet_status: r.runsnet_status, pppoe_username: r.pppoe_username,
+          pppoe_mikrotik_status: r.pppoe_mikrotik_status, pppoe_active_at: r.pppoe_active_at,
+          wo_status: r.wo_status, wo_completed_at: r.wo_completed_at,
+          lat: r.lat, lng: r.lng,
+          provisioning: normalizeProvisioning(r.provisioning, r),
+          provisioning_attempts: r.provisioning_attempts || 0,
+          provisioning_next_retry_at: r.provisioning_next_retry_at,
+          created_at: r.created_at,
+          kasir_customer: {
+            found: Boolean(cust),
+            ambiguous: matches.length > 1,
+            name: cust?.name || null,
+            phone_tail: cust ? tail(cust.phone) : null,
+            lat: cust?.lat ?? null,
+            lng: cust?.lng ?? null,
+            pppoe_matches: Boolean(cust && r.pppoe_username && cust.pppoe_id === r.pppoe_username),
+            noc_customer_id_present: Boolean(cust?.noc_customer_id),
+            noc_synced_at: cust?.noc_synced_at || null,
+          },
+        };
+      });
+      return res.json({ ok: true, count: pending.length, pending });
+    }
+
+    if (action === 'provisioning-update') {
+      const rawUpdates = Array.isArray(body.updates)
+        ? body.updates
+        : [{ system: body.system, status: body.status, note: body.note }];
+      const validated = validateProvisioningUpdates(rawUpdates);
+      if (validated.error) return res.status(422).json({ ok: false, error: validated.error });
+      if (!body.id && !body.custid) return res.status(422).json({ ok: false, error: 'id atau custid wajib' });
+      let query = db.from('customer_registrations').select('*');
+      query = body.id ? query.eq('id', body.id) : query.eq('custid', String(body.custid));
+      const { data: rows, error } = await query.limit(2);
+      if (error) return res.status(503).json({ ok: false, error: error.message, hint: 'Jalankan supabase_customer_registrations.sql terbaru di Supabase (kolom provisioning).' });
+      if (!rows?.length) return res.status(404).json({ ok: false, error: 'riwayat pelanggan baru tidak ditemukan' });
+      if (rows.length > 1) return res.status(409).json({ ok: false, error: 'riwayat pelanggan baru ambigu, tidak diubah', candidates: rows.map((r) => r.customer_name) });
+      const row = rows[0];
+      if (!('provisioning' in row)) {
+        return res.status(503).json({ ok: false, error: 'kolom provisioning belum ada', hint: 'Jalankan supabase_customer_registrations.sql terbaru di Supabase.' });
+      }
+      const result = applyProvisioningUpdates(row, validated.updates, new Date());
+      // Kunci optimistis per attempts: dua checker bersamaan tidak saling menimpa.
+      const { data: updated, error: upErr } = await db.from('customer_registrations')
+        .update(result.patch)
+        .eq('id', row.id)
+        .eq('provisioning_attempts', Number(row.provisioning_attempts) || 0)
+        .select('id,custid,customer_name,provisioning,provisioning_attempts,provisioning_next_retry_at,provisioning_done_at,pppoe_mikrotik_status,wo_status')
+        .maybeSingle();
+      if (upErr) return res.status(503).json({ ok: false, error: upErr.message });
+      if (!updated) return res.status(409).json({ ok: false, error: 'provisioning berubah bersamaan, coba siklus berikut', customer_name: row.customer_name });
+      const summary = provisioningSummary(updated.provisioning, updated);
+      return res.json({
+        ok: true,
+        customer_name: updated.customer_name,
+        custid: updated.custid,
+        applied: result.applied,
+        skipped: result.skipped,
+        complete: result.complete,
+        alreadyDone: result.alreadyDone,
+        done: summary.done,
+        total: summary.total,
+        woStatus: summary.woStatus,
+        provisioning: summary.provisioning,
+        provisioning_attempts: updated.provisioning_attempts,
+        provisioning_next_retry_at: updated.provisioning_next_retry_at,
+        provisioning_done_at: updated.provisioning_done_at,
+      });
     }
 
     // WO pelanggan baru: checker VPS selalu-on membaca PPPoE aktif MikroTik (WireGuard), lalu
