@@ -708,10 +708,10 @@ const TambahPelangganRunsnet = ({ session, onSaved }) => {
                           {stepGuide.img && (
                             <div className="relative mt-2 w-full max-w-sm mx-auto">
                               <img src={stepGuide.img} alt={stepGuide.judul} loading="lazy" className="w-full rounded-2xl border border-gray-200" />
-                              {stepGuide.klik && (
-                                <span className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center pointer-events-none" style={{ left: `${stepGuide.klik.x}%`, top: `${stepGuide.klik.y}%` }}>
-                                  <span className="w-10 h-10 rounded-full border-4 border-red-500 bg-red-500/20 animate-pulse flex items-center justify-center text-red-600 font-black text-sm shadow-lg">◎</span>
-                                  <span className="mt-1 bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full whitespace-nowrap shadow">{stepGuide.klik.label}</span>
+                              {stepGuide.klik?.kotak && (
+                                <span className="absolute pointer-events-none" style={{ left: `${stepGuide.klik.kotak.x}%`, top: `${stepGuide.klik.kotak.y}%`, width: `${stepGuide.klik.kotak.w}%`, height: `${stepGuide.klik.kotak.h}%` }}>
+                                  <span className="absolute -inset-1 rounded-md border-[3px] border-red-500 bg-red-500/10 shadow-[0_0_0_2px_rgba(255,255,255,0.85)] animate-pulse" />
+                                  <span className="absolute left-0 -top-6 bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full whitespace-nowrap shadow">{stepGuide.klik.label}</span>
                                 </span>
                               )}
                             </div>
